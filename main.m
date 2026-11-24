@@ -110,9 +110,22 @@ switch lower(secilen_yanal_kontrolcu)
 
         kontrolcu = YanalCBF(cbf_ayarlari);
 
-    case {'lqr', 'ndi', 'smc'}
+    case 'smc'
+        % Gercek zemin rijitligi (senaryo.arac.CAF) kontrolcuye bilerek verilmez
+        smc_ayarlari.arac_kutlesi          = senaryo.arac.M;
+        smc_ayarlari.on_dingil_mesafesi    = senaryo.arac.LF;
+        smc_ayarlari.arka_dingil_mesafesi  = senaryo.arac.LR;
+        smc_ayarlari.ornekleme_zamani      = 0.05;
+        smc_ayarlari.maks_direksiyon_acisi = senaryo.arac.maks_direksiyon_acisi;
+        smc_ayarlari.min_direksiyon_acisi  = senaryo.arac.min_direksiyon_acisi;
+        smc_ayarlari.maks_direksiyon_hizi  = senaryo.arac.maks_direksiyon_hizi;
+
+        kontrolcu = YanalSMC(smc_ayarlari);
+        boylamasina_cbf = BoylamasinaCBF(senaryo.arac);
+
+    case {'lqr', 'ndi'}
         fprintf('UYARI: [%s] yanal kontrolcusu proje planina gore su an bos birakilmistir.\n', upper(secilen_yanal_kontrolcu));
-        fprintf('Lutfen su anda calisan [mpc] veya [cbf] kontrolcusunu seciniz.\n\n');
+        fprintf('Lutfen su anda calisan [mpc], [cbf] veya [smc] kontrolcusunu seciniz.\n\n');
         return;
 
     otherwise
@@ -145,6 +158,8 @@ end
 kamera_takip = true;
 
 fprintf('Simülasyon calisiyor... Canli pencereyi izleyebilirsiniz.\n\n');
+hist_sure = zeros(adim_sayisi, 1);
+carpilanlar = {};
 tic_sim = tic;
 
 %% 6. ANA DONGU
@@ -157,7 +172,7 @@ for k = 1:adim_sayisi
             arac, senaryo.referans_yol, senaryo.hedef_hiz, senaryo.engeller, surr_vehicles);
 
     % 2. Kontrolcu Adimi
-    if strcmpi(secilen_yanal_kontrolcu, 'mpc')
+    if ~strcmpi(secilen_yanal_kontrolcu, 'cbf')
         [delta, bilgi] = kontrolcu.kontrol_hesapla(arac.struct_al(), referans_yol_guncel, hedef_hiz_guncel);
         % Boylamasina CBF Kontrolcusu (Guvenlik Bariyeri + Hiz Takibi)
         engeller = [];
@@ -197,6 +212,10 @@ for k = 1:adim_sayisi
     end
     risk_ttc = max(0, 1.0 - (ttc_min / 4.0));
     risk_puani = 100 * (0.40 * min(risk_lane, 1.0) + 0.35 * min(risk_slip, 1.0) + 0.25 * risk_ttc);
+
+    % Nesneyle ortusme aninda risk en yuksek seviyededir
+    if ~isempty(carpisma_guncelle({}, arac, tum_engeller)); risk_puani = 100; end
+    carpilanlar = carpisma_guncelle(carpilanlar, arac, tum_engeller);
 
     % 5. Ortak Arac Modeli Uzerinden Adim Ilerletme (Plant Dinamik Simülasyonu)
     [ay_anlik, dvx, dvy, dr] = arac.adim_ilerlet(delta, a_boylamasina, dt, bilgi.yanal_hata, hiz_hatasi, risk_puani, k);
@@ -238,19 +257,10 @@ for k = 1:adim_sayisi
 
     % Bilesik Risk Puani (0 - 100 arasi)
     anlik_risk = 100 * (0.40 * min(risk_lane, 1.0) + 0.35 * min(risk_slip, 1.0) + 0.25 * risk_ttc);
+    if ~isempty(carpisma_guncelle({}, arac, tum_engeller)); anlik_risk = 100; end
 
-    % Kayit
-    ego.hist_time(end+1)  = t;
-    ego.hist_x(end+1)     = ego.x;
-    ego.hist_y(end+1)     = ego.y;
-    ego.hist_psi(end+1)   = ego.psi;
-    ego.hist_v(end+1)     = ego.v;
-    ego.hist_delta(end+1) = delta;
-    ego.hist_ey(end+1)    = bilgi.yanal_hata;
-    ego.hist_ev(end+1)    = hiz_hatasi;
-    ego.hist_ay(end+1)    = ay_anlik;
-    ego.hist_risk(end+1)  = anlik_risk;
-    ego.hist_sure(end+1)  = bilgi.hesaplama_suresi;
+    % Kayit (diger seriler adim_ilerlet icinde AracModel'e yazilir)
+    hist_sure(k) = bilgi.hesaplama_suresi;
 
     % Canli grafik guncelle
     if canli_gosterim && mod(k, 2) == 0
@@ -294,9 +304,13 @@ fprintf('\n4. SURUS GUVENLIGI VE RISK PUANLARI (0 - 100):\n');
 fprintf('   - Maksimum Risk Puanı (Risk_maks)   : %8.1f / 100\n', max(risk_dizi));
 fprintf('   - Ortalama Risk Puanı (Risk_mean)   : %8.1f / 100\n', mean(risk_dizi));
 fprintf('   - Maksimum Yanal İvme (|a_y|_maks)  : %8.2f g\n', max(abs(ay_dizi)));
-fprintf('   - Ortalama Hesaplama Süresi         : %8.2f ms\n', mean(ego.hist_sure) * 1000);
+fprintf('   - Ortalama Hesaplama Süresi         : %8.2f ms\n', mean(hist_sure) * 1000);
 
-if max(risk_dizi) < 25.0
+fprintf('   - Çarpışma Sayısı                   : %8d\n', length(carpilanlar));
+
+if ~isempty(carpilanlar)
+    fprintf('   - Güvenlik Değerlendirmesi         : ÇARPIŞMA - %s\n', strjoin(carpilanlar, ', '));
+elseif max(risk_dizi) < 25.0
     fprintf('   - Güvenlik Değerlendirmesi         : MÜKEMMEL - Güvenli Bölge (Yeşil)\n');
 elseif max(risk_dizi) < 60.0
     fprintf('   - Güvenlik Değerlendirmesi         : KONTROLLÜ MANEVRA - Dinamik Bölge (Sarı)\n');

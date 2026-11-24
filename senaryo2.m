@@ -82,8 +82,8 @@ function senaryo = senaryo2()
 
     senaryo.ego_baslangic = [0.0, -3.5, 0.0, senaryo.hedef_hiz];
 
-    % Engeller
-    senaryo.engeller(1) = struct('x', 45.0,  'y', -3.5, 'psi', 0.0, 'v', 8.0, 'ad', 'Yavaş Araç 1');
-    senaryo.engeller(2) = struct('x', 195.0, 'y',  0.0, 'psi', 0.0, 'v', 0.0, 'ad', 'Duran Araç 2');
+    % Engeller (Statik): Manevra baslangicindan 65 m ileride, arac komsu seride gecmis olur
+    senaryo.engeller(1) = struct('x', 95.0,  'y', -3.5, 'psi', 0.0, 'v', 0.0, 'ad', 'Duran Araç 1');
+    senaryo.engeller(2) = struct('x', 245.0, 'y',  0.0, 'psi', 0.0, 'v', 0.0, 'ad', 'Duran Araç 2');
     senaryo.cevre_araclar = [];
 end

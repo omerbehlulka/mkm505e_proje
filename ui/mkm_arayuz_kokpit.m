@@ -3,7 +3,7 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
 %
 % Bu interaktif arayuz;
 %   - 5 farkli zorlu surus senaryosu arasinda aninda gecis,
-%   - Yanal kontrolcu secimi (MPC, CBF ve yakinda LQR, NDI, SMC),
+%   - Yanal kontrolcu secimi (MPC, CBF, SMC ve yakinda LQR, NDI),
 %   - Oynatma hizi ayari (0.25x Agir Cekim, 0.5x, 1.0x Gercek Zamanli, 2.0x, Maksimum Hiz),
 %   - Oynat (Play), Duraklat (Pause), Adim Adim (Step) ve Sifirla (Reset) butonlari,
 %   - 3D Arkadan Takip (Chase Camera) ve 2D Kusbakisi yol gorunumu,
@@ -12,7 +12,7 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
 %
 % Parametreler:
 %   varsayilan_senaryo   : 'senaryo1'..'senaryo5' (varsayilan: 'senaryo1')
-%   varsayilan_kontrolcu : 'mpc' veya 'cbf' (varsayilan: 'mpc')
+%   varsayilan_kontrolcu : 'mpc', 'cbf' veya 'smc' (varsayilan: 'mpc')
 %   otomatik_oynat       : true / false (varsayilan: false)
 %   maksimum_adim        : Belirli adim sonra durdurma (testler icin, varsayilan: Inf)
 %
@@ -51,6 +51,7 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
     fig = figure('Name', 'MKM 505E: Otonom Arac Kontrol Kokpiti (3D Chase & Telemetri)', ...
                  'NumberTitle', 'off', ...
                  'Position', [pos_x, pos_y, W, H], ...
+                 'WindowState', 'maximized', ...
                  'Color', [0.10, 0.12, 0.15], ...
                  'MenuBar', 'none', ...
                  'ToolBar', 'figure', ...
@@ -106,7 +107,7 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
         'CBF (Control Barrier Functions)', ...
         '[LQR - Gelecek Faz]', ...
         '[NDI - Gelecek Faz]', ...
-        '[SMC - Gelecek Faz]'};
+        'SMC (Sliding Mode Control)'};
 
     popup_kontrolcu = uicontrol('Parent', pnl_kontrol, 'Style', 'popupmenu', ...
                                 'Units', 'normalized', 'Position', [0.22, 0.12, 0.15, 0.42], ...
@@ -116,6 +117,8 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
 
     if strcmpi(varsayilan_kontrolcu, 'cbf')
         set(popup_kontrolcu, 'Value', 2);
+    elseif strcmpi(varsayilan_kontrolcu, 'smc')
+        set(popup_kontrolcu, 'Value', 5);
     else
         set(popup_kontrolcu, 'Value', 1);
     end
@@ -287,6 +290,7 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
     state.calisiyor        = otomatik_oynat; % Play/Pause durumu
     state.tek_adim         = false;          % Step durumu
     state.sifirla          = false;          % Reset flag
+    state.sifirla_sonra_oynat = false;       % Sifirlamadan sonra oynatmaya devam et (Tekrar)
     state.kapatildi        = false;          % Figure kapatilma flag
     state.hiz_carpani      = 1.0;            % Oynatma hiz katsayisi
     state.senaryo_kodu     = varsayilan_senaryo;
@@ -330,8 +334,13 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
         % Sifirla istegi varsa
         if state.sifirla
             state.sifirla = false;
-            state.calisiyor = false;
-            set(btn_oynat, 'String', '▶ Oynat', 'BackgroundColor', [0.15, 0.55, 0.35]);
+            state.calisiyor = state.sifirla_sonra_oynat;
+            state.sifirla_sonra_oynat = false;
+            if state.calisiyor
+                set(btn_oynat, 'String', '▶ Oynatılıyor', 'BackgroundColor', [0.10, 0.70, 0.30]);
+            else
+                set(btn_oynat, 'String', '▶ Oynat', 'BackgroundColor', [0.15, 0.55, 0.35]);
+            end
             [senaryo, kontrolcu, ego, gorseller, state] = senaryo_ve_kontrolcu_yukle( ...
                 state.senaryo_kodu, state.kontrolcu_kodu, gorseller, state);
             setappdata(fig, 'state', state);
@@ -358,7 +367,7 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
                         state.arac, senaryo.referans_yol, senaryo.hedef_hiz, senaryo.engeller, state.surr_vehicles);
 
                 % 2. Yanal & Boylamasina Kontrol Adimi
-                if strcmpi(state.kontrolcu_kodu, 'mpc')
+                if ~strcmpi(state.kontrolcu_kodu, 'cbf')
                     [delta, bilgi] = kontrolcu.kontrol_hesapla(state.arac.struct_al(), referans_yol_guncel, hedef_hiz_guncel);
                     % Boylamasina Guvenlik ve Hiz Kontrolcusu (CBF-CLF-QP)
                     engeller = [];
@@ -397,6 +406,15 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
                 r_ttc = max(0, 1.0 - (ttc_min / 4.0));
                 risk_puani = 100 * (0.40 * min(r_lane, 1.0) + 0.35 * min(r_slip, 1.0) + 0.25 * r_ttc);
 
+                % Nesneyle ortusme aninda risk en yuksek seviyededir
+                if ~isempty(carpisma_guncelle({}, state.arac, tum_eng)); risk_puani = 100; end
+                state.carpilanlar = carpisma_guncelle(state.carpilanlar, state.arac, tum_eng);
+
+                % Benchmark yolu sabitken serit manevrasi kararlari yolu degistirmez
+                if ~state.karar_planlayici.dinamik_waypoint_uret_aktif && ismember(karar_bilgi.karar, {'SOLLAMA_SOL', 'SAGA_DONUS'})
+                    karar_bilgi.aciklama = 'Yol Takibi';
+                end
+
                 % 4. Ortak Arac Modeli Uzerinden Adim Ilerletme (Plant Simulation)
                 [ay_anlik, dvx, dvy, dr] = state.arac.adim_ilerlet(delta, a_boy, state.dt, bilgi.yanal_hata, hiz_hatasi, risk_puani, k);
                 ego = state.arac.struct_al();
@@ -413,7 +431,7 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
 
                 % 6. Optimize Grafik Guncelleme
                 gorseller = arayuz_grafik_guncelle(gorseller, ego, k, t, delta, bilgi.yanal_hata, ...
-                    hiz_hatasi, risk_puani, state.surr_vehicles, senaryo, karar_bilgi);
+                    hiz_hatasi, risk_puani, state.surr_vehicles, senaryo, karar_bilgi, state.carpilanlar);
 
                 % Adimi arttir
                 state.adim = k + 1;
@@ -459,7 +477,7 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
         if st.adim > st.toplam_adim
             % Parkur bitmisse bastan baslat
             st.sifirla = true;
-            st.calisiyor = true;
+            st.sifirla_sonra_oynat = true;
         else
             st.calisiyor = true;
         end
@@ -541,11 +559,17 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
                 st.kontrolcu_kodu = 'cbf';
                 st.sifirla = true;
                 setappdata(fig, 'state', st);
+            case 5
+                st.kontrolcu_kodu = 'smc';
+                st.sifirla = true;
+                setappdata(fig, 'state', st);
             otherwise
-                errordlg('Seçilen kontrolcü (LQR, NDI, SMC) gelecek fazlar için ayrılmıştır. Lütfen çalışan MPC veya CBF kontrolcüsünü seçiniz.', ...
+                errordlg('Seçilen kontrolcü (LQR, NDI) gelecek fazlar için ayrılmıştır. Lütfen çalışan MPC, CBF veya SMC kontrolcüsünü seçiniz.', ...
                          'Kontrolcü Henüz Hazır Değil');
                 if strcmpi(st.kontrolcu_kodu, 'cbf')
                     set(src, 'Value', 2);
+                elseif strcmpi(st.kontrolcu_kodu, 'smc')
+                    set(src, 'Value', 5);
                 else
                     set(src, 'Value', 1);
                 end
@@ -568,6 +592,7 @@ function [senaryo, kontrolcu, ego, gorseller, state] = senaryo_ve_kontrolcu_yukl
     state.senaryo_kodu = s_ad;
     state.kontrolcu_kodu = k_ad;
     state.surr_vehicles = senaryo.cevre_araclar;
+    state.carpilanlar = {};
     state.toplam_adim = floor(senaryo.simulasyon_suresi / state.dt);
     state.adim = 1;
 
@@ -589,8 +614,8 @@ function [senaryo, kontrolcu, ego, gorseller, state] = senaryo_ve_kontrolcu_yukl
         mpc_ayarlar.eylemsizlik_momenti_z = senaryo.arac.IZ;
         mpc_ayarlar.on_dingil_mesafesi    = senaryo.arac.LF;
         mpc_ayarlar.arka_dingil_mesafesi  = senaryo.arac.LR;
-        mpc_ayarlar.on_lastik_rijitligi   = senaryo.arac.CAF;
-        mpc_ayarlar.arka_lastik_rijitligi = senaryo.arac.CAR;
+        mpc_ayarlar.on_lastik_rijitligi   = 150000.0; % Nominal model kuru asfalt kabul edilir
+        mpc_ayarlar.arka_lastik_rijitligi = 150000.0;
         mpc_ayarlar.ornekleme_zamani      = state.dt;
         mpc_ayarlar.tahmin_ufku           = 15;
         mpc_ayarlar.kontrol_ufku          = 5;
@@ -603,7 +628,18 @@ function [senaryo, kontrolcu, ego, gorseller, state] = senaryo_ve_kontrolcu_yukl
         mpc_ayarlar.maks_direksiyon_hizi  = senaryo.arac.maks_direksiyon_hizi;
         kontrolcu = YanalMPC(mpc_ayarlar);
         state.boylamasina_cbf = BoylamasinaCBF(senaryo.arac);
-    else
+    elseif strcmpi(k_ad, 'smc')
+        % Gercek zemin rijitligi (senaryo.arac.CAF) kontrolcuye bilerek verilmez
+        smc_ayarlar.arac_kutlesi          = senaryo.arac.M;
+        smc_ayarlar.on_dingil_mesafesi    = senaryo.arac.LF;
+        smc_ayarlar.arka_dingil_mesafesi  = senaryo.arac.LR;
+        smc_ayarlar.ornekleme_zamani      = state.dt;
+        smc_ayarlar.maks_direksiyon_acisi = senaryo.arac.maks_direksiyon_acisi;
+        smc_ayarlar.min_direksiyon_acisi  = senaryo.arac.min_direksiyon_acisi;
+        smc_ayarlar.maks_direksiyon_hizi  = senaryo.arac.maks_direksiyon_hizi;
+        kontrolcu = YanalSMC(smc_ayarlar);
+        state.boylamasina_cbf = BoylamasinaCBF(senaryo.arac);
+    elseif strcmpi(k_ad, 'cbf')
         cbf_ayarlar.LF = senaryo.arac.LF;
         cbf_ayarlar.LR = senaryo.arac.LR;
         cbf_ayarlar.L_FC = senaryo.arac.L_FC;
@@ -617,6 +653,8 @@ function [senaryo, kontrolcu, ego, gorseller, state] = senaryo_ve_kontrolcu_yukl
         cbf_ayarlar.LANE_WIDTH = senaryo.arac.LANE_WIDTH;
         kontrolcu = YanalCBF(cbf_ayarlar);
         state.boylamasina_cbf = [];
+    else
+        error('Kontrolcu kurulumu eksik: %s', k_ad);
     end
 
     % Eksenleri temizle ve statik grafikleri tek seferde olustur
@@ -627,11 +665,12 @@ end
 % YARDIMCI FONKSIYON: GRAFIK SAHNELERININ ILK KURULUMU
 % =============================================================================
 function gorseller = arayuz_grafik_olustur(gorseller, senaryo, ego, k_ad)
-    cla(gorseller.ax_3d);
-    cla(gorseller.ax_2d);
-    cla(gorseller.ax_tel_delta);
-    cla(gorseller.ax_tel_hata);
-    cla(gorseller.ax_tel_risk);
+    % cla gizli (HandleVisibility off) cizimleri silmez, onceki kosunun yol ve araclari haritada kalir
+    delete(allchild(gorseller.ax_3d));
+    delete(allchild(gorseller.ax_2d));
+    delete(allchild(gorseller.ax_tel_delta));
+    delete(allchild(gorseller.ax_tel_hata));
+    delete(allchild(gorseller.ax_tel_risk));
 
     yardimci = arac_gorsel_yardimcisi();
     gorseller.yardimci = yardimci;
@@ -701,7 +740,7 @@ end
 % =============================================================================
 % YARDIMCI FONKSIYON: HER ADIMDA OPTIMIZE GRAFIK GUNCELLENMESI
 % =============================================================================
-function gorseller = arayuz_grafik_guncelle(gorseller, ego, k, t, delta, ey, ev, risk, surr_vehicles, senaryo, karar_bilgi)
+function gorseller = arayuz_grafik_guncelle(gorseller, ego, k, t, delta, ey, ev, risk, surr_vehicles, senaryo, karar_bilgi, carpilanlar)
     x0  = ego.x;
     y0  = ego.y;
     psi = ego.psi;
@@ -774,7 +813,11 @@ function gorseller = arayuz_grafik_guncelle(gorseller, ego, k, t, delta, ey, ev,
         karar_metni = sprintf(' | %s', karar_bilgi.aciklama);
     end
 
-    if risk < 25.0
+    if nargin >= 12 && ~isempty(carpilanlar)
+        % Carpisma bir kez olduysa rozet sifirlanana kadar kirmizi kalir
+        set(gorseller.hud_risk, 'String', sprintf('RİSK: %.0f / 100 [ ÇARPIŞMA: %s ]', risk, strjoin(carpilanlar, ', ')), ...
+            'ForegroundColor', [1.0, 0.3, 0.3]);
+    elseif risk < 25.0
         set(gorseller.hud_risk, 'String', sprintf('RİSK: %.0f / 100 [ GÜVENLİ%s ]', risk, karar_metni), ...
             'ForegroundColor', [0.3, 0.95, 0.5]);
     elseif risk < 60.0

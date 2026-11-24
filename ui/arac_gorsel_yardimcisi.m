@@ -66,7 +66,7 @@ function model = arac_olustur_ic(ax_3d, ax_2d, renk_govde, etiket, is_ego)
 
     model.h_2d_txt   = text(ax_2d, 0, 0, etiket, 'Color', 'w', 'FontWeight', 'bold', ...
                             'FontSize', 8, 'HorizontalAlignment', 'center', ...
-                            'BackgroundColor', [0.1, 0.12, 0.16, 0.7]);
+                            'BackgroundColor', [0.1, 0.12, 0.16, 0.7], 'Clipping', 'on');
 end
 
 %% =========================================================================
@@ -254,8 +254,9 @@ function h_eng = engel_olustur_ic(ax_3d, ax_2d, eng)
                        'FaceColor', [0.95, 0.42, 0.08], 'EdgeColor', [0.1, 0.1, 0.1], ...
                        'LineWidth', 1.2, 'FaceAlpha', 0.92);
 
+    % Clipping: gorus sinirlari disindaki nesnelerin yazilari eksenden tasmaz
     h_eng.h_3d_txt = text(ax_3d, eng.x, eng.y, 2.0, eng.ad, 'Color', 'y', 'FontWeight', 'bold', ...
-                          'FontSize', 9, 'HorizontalAlignment', 'center');
+                          'FontSize', 9, 'HorizontalAlignment', 'center', 'Clipping', 'on');
 
     % 2D Kusbakisi
     p_local = [l_e, w_e; l_e, -w_e; -l_e, -w_e; -l_e, w_e];
@@ -264,7 +265,7 @@ function h_eng = engel_olustur_ic(ax_3d, ax_2d, eng)
                        'FaceColor', [0.95, 0.42, 0.08], 'EdgeColor', 'w', 'LineWidth', 1.1);
 
     h_eng.h_2d_txt = text(ax_2d, eng.x, eng.y + 1.8, eng.ad, 'Color', [1.0, 0.6, 0.1], ...
-                          'FontWeight', 'bold', 'FontSize', 8, 'HorizontalAlignment', 'center');
+                          'FontWeight', 'bold', 'FontSize', 8, 'HorizontalAlignment', 'center', 'Clipping', 'on');
 end
 
 function engel_guncelle_ic(h_eng, eng)

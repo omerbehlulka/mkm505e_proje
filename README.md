@@ -21,7 +21,9 @@ Proje, genişletilebilir, nesne yönelimli (OOP) ve temiz bir klasör yapısınd
 │   └── YanalCBF.m         # Modüler YanalCBF kontrolcü sınıfı
 ├── /lqr                   # [BOŞ] LQR kontrolcüsü için ayrılmış modül klasörü
 ├── /ndi                   # [BOŞ] NDI (Nonlinear Dynamic Inversion) için ayrılmış klasör
-├── /smc                   # [BOŞ] SMC (Sliding Mode Control) için ayrılmış klasör
+├── /smc                   # Nesne tabanlı Yanal SMC (Sliding Mode Control) kontrolcüsü
+│   ├── YanalSMC.m         # Çekirdek classdef YanalSMC sınıfı (Sınır tabakalı kayan kip)
+│   └── smc_deneme.m       # SMC-MPC karşılaştırması ve kuru/ıslak gürbüzlük testleri
 ├── /ui                    # Kullanıcı Arayüzü ve Canlı Görselleştirme Modülü
 │   ├── mkm_arayuz.m       # İnteraktif Kokpit Arayüzü (3D Chase, Hız Slider, HUD, Butonlar)
 │   ├── arac_gorsel_yardimcisi.m # Yüksek sadakatli 3D araç meşleri ve yol çizicisi
@@ -53,7 +55,7 @@ Proje, genişletilebilir, nesne yönelimli (OOP) ve temiz bir klasör yapısınd
 
 ## 2. Ortak Araç Modeli (`AracModel.m`)
 
-Tüm kontrolcülerin (MPC, CBF, ve gelecekte LQR, NDI, SMC) ortak bir fiziksel araç dinamik gövdesi üzerinden simüle edilmesi için `AracModel` sınıfı geliştirilmiştir.
+Tüm kontrolcülerin (MPC, CBF, SMC ve gelecekte LQR, NDI) ortak bir fiziksel araç dinamik gövdesi üzerinden simüle edilmesi için `AracModel` sınıfı geliştirilmiştir.
 
 ### 2.1 Model Özellikleri
 - **Durum Vektörü ($x$):**
@@ -95,6 +97,27 @@ Sistem, otonom araç mekatroniğinde modern standart olan hibrit kontrol mimaris
    - Hız takibi (CLF) ve kaza önleme bariyeri (CBF) ile optimum ivme/frenleme $a_{opt}$ üretir.
    - Öndeki çevre araçlar veya bariyerlerle olan güvenli takip mesafesini mutlak olarak garanti eder.
 
+### 4.1 Yanal SMC (`YanalSMC.m`)
+
+Yanal MPC yerine seçilebilen, lastik rijitliği belirsizliğine karşı tasarlanmış kayan kipli kontrolcüdür. Boylamasına kontrol için aynı `BoylamasinaCBF` sınıfını kullanır. Kokpit menüsünden, `main.m` içinde `secilen_yanal_kontrolcu = 'smc'` ile ve `test.m` üzerinden çalışır.
+
+- **Kayan yüzey ve hata dinamiği:**
+  $$s = \dot{e}_y + \lambda_1 e_y + \lambda_2 e_\psi, \quad \ddot{e}_y = f_y + g_y \delta - v_x^2 \kappa$$
+- **Kontrol kuralı:** Titreşimi azaltmak için $\text{sgn}$ yerine sınır tabakalı $\text{sat}$ kullanılır:
+  $$\delta = \frac{\hat{u} - K\,\text{sat}(s/\Phi)}{\hat{g}}, \quad \hat{u} = v_x^2 \kappa - \hat{f} - \lambda_1 \dot{e}_y - \lambda_2 \dot{e}_\psi$$
+- **Belirsizlik modeli:** Gerçek zemin rijitliği (`senaryo.arac.CAF`) kontrolcüye verilmez. $\hat{f}$ ve $\hat{g}$, $C_\alpha \in [70, 150]\text{ kN/rad}$ aralığının geometrik ortalamasıyla ($\approx 102.5\text{ kN/rad}$) hesaplanır.
+- **Eyleyici sınırları:** Açı ve açısal hız sınırları kontrolcü içinde de uygulanır. Yol eğriliği ileri beslemesi $0.85g$ yanal ivme talebiyle sınırlıdır.
+
+| Parametre | Alan adı | Değer |
+| :---: | :---: | :---: |
+| Yanal hata ağırlığı $\lambda_1$ | `lambda_1` | $3.0\text{ 1/s}$ |
+| Sapma hatası ağırlığı $\lambda_2$ | `lambda_2` | $5.0\text{ m/(s·rad)}$ |
+| Gürbüzlük kazancı $K$ | `K` | $5.0\text{ m/s}^2$ |
+| Sınır tabakası $\Phi$ | `Phi` | $0.5\text{ m/s}$ |
+
+> [!WARNING]
+> Sınır tabakası içinde davranışı $K/\Phi$ oranı belirler. $K/\Phi = 13.3$ değerinde hız doyumlu limit çevrimi görüldüğü için oran $10$ seçilmiştir. Ölçüm gürültüsü payı düşüktür: varsayılan gürültünün ($1\sigma$: $y$ 2 cm, $\psi$ 0.1°, $v_y$ 0.02 m/s, $r$ 0.1°/s) iki katında araç yoldan $0.4$-$3\text{ m}$ sapabilmiştir. Bölüm 6.1'deki sonuçlar gürültüsüzdür.
+
 ---
 
 ## 5. Gerçek Zamanlı 3D Görselleştirme ve Çok Şeritli Otoyol
@@ -131,6 +154,30 @@ Tüm 5 senaryoda aktif kontrolcülerin benchmark sonuçları:
 
 Tüm grafikler otomatik olarak `/cikti/` klasörüne kaydedilmiştir.
 
+### 6.1 SMC Sonuçları
+
+> [!NOTE]
+> Bu sonuçlar güncel senaryolarla alınmıştır. S1, S2, S4 ve S5 senaryoları değiştiği için yukarıdaki MPC ve CBF satırlarıyla doğrudan karşılaştırılmamalıdır; karşılaştırma için `test.m` veya `smc_deneme.m` çalıştırılmalıdır.
+
+| Senaryo | $|e_y|_{maks}$ [m] | $e_{y,rms}$ [m] | $|\delta|_{maks}$ [$^\circ$] | $|\dot{\delta}|_{maks}$ [$^\circ/\text{s}$] | $|a_y|_{maks}$ [g] | Çarpışma |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Senaryo 1 (Geyik) | $0.0106$ | $0.0052$ | $1.23^\circ$ | $11.1^\circ/\text{s}$ | $0.27g$ | $0$ |
+| Senaryo 2 (Islak) | $0.0413$ | $0.0200$ | $1.25^\circ$ | $5.62^\circ/\text{s}$ | $0.15g$ | $0$ |
+| Senaryo 3 (Makas) | $0.0061$ | $0.0025$ | $1.42^\circ$ | $6.94^\circ/\text{s}$ | $0.26g$ | $0$ |
+| Senaryo 4 (Viraj) | $0.0096$ | $0.0050$ | $3.68^\circ$ | $40.0^\circ/\text{s}$ | $0.49g$ | $0$ |
+| Senaryo 5 (Şikan) | $0.0055$ | $0.0021$ | $2.45^\circ$ | $5.04^\circ/\text{s}$ | $0.38g$ | $0$ |
+
+Senaryo 4'teki $40^\circ/\text{s}$ tek adımlık bir tepedir ve viraj çıkışındaki eğrilik sıçramasından kaynaklanır.
+
+**Gürbüzlük testleri** (`smc_deneme`, Senaryo 1 yolu, engelsiz):
+
+| Test | Hız | $C_\alpha$ [kN/rad] | $|e_y|_{maks}$ [m] | $|\dot{\delta}|_{maks}$ [$^\circ/\text{s}$] |
+| :---: | :---: | :---: | :---: | :---: |
+| `kuru25` | $25\text{ m/s}$ | $150$ | $0.0106$ | $11.1^\circ/\text{s}$ |
+| `islak25` | $25\text{ m/s}$ | $70$ | $0.0846$ | $13.3^\circ/\text{s}$ |
+| `kuru30` | $30\text{ m/s}$ | $150$ | $0.0195$ | $18.4^\circ/\text{s}$ |
+| `islak30` | $30\text{ m/s}$ | $70$ | $0.1240$ | $22.1^\circ/\text{s}$ |
+
 ---
 
 ## 7. Kullanım Kılavuzu
@@ -151,4 +198,23 @@ main;
 cd('mkm_proje');
 test;
 ```
-Tüm 10 senaryo/kontrolcü grafiği ve `karsilastirma_ozeti.png` dosyası doğrudan `/cikti/` klasörüne kaydedilir.
+Tüm 15 senaryo/kontrolcü grafiği ve `karsilastirma_ozeti.png` dosyası doğrudan `/cikti/` klasörüne kaydedilir.
+
+### 7.3 SMC Denemeleri
+`smc_deneme`, SMC ve MPC'yi aynı döngüde karşılaştırır; `test.m` ve `/cikti/` klasörüne dokunmaz.
+```matlab
+addpath('smc');
+
+% Tüm senaryolar, varsayılan kazançlar
+smc_deneme();
+
+% Seçili senaryolarda kazanç değişikliği
+smc_deneme([1 2], struct('K', 4));
+
+% Kuru/ıslak gürbüzlük testleri, grafikler klasöre kaydedilir
+smc_deneme({'kuru25', 'islak25', 'kuru30', 'islak30'}, struct(), 'smc_grafikler');
+```
+
+---
+
+`smc` dalında `main`'e göre nelerin değiştiği için bkz. [SMC_DEGISIKLIKLER.md](SMC_DEGISIKLIKLER.md).

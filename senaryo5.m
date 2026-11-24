@@ -43,12 +43,14 @@ function senaryo = senaryo5()
     Y = zeros(size(X));
     dalga_boyu = 100.0; % 100 m dalga boyu
     genlik = 1.8;       % 1.8 m yanal salinim genligi
+    gecis_boyu = 50.0;  % Giris ve cikista genligin yumusakca degistigi mesafe
 
     for k = 1:length(X)
         xk = X(k);
         if xk >= 50 && xk <= (50 + 4 * dalga_boyu)
             s_x = xk - 50;
-            Y(k) = genlik * sin(2 * pi * s_x / dalga_boyu);
+            u = min(min(s_x, 4 * dalga_boyu - s_x) / gecis_boyu, 1);
+            Y(k) = genlik * u^3 * (10 - 15*u + 6*u^2) * sin(2 * pi * s_x / dalga_boyu);
         else
             Y(k) = 0.0;
         end

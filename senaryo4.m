@@ -46,67 +46,65 @@ function senaryo = senaryo4()
     x_cikis = 150.0;
     s_vektoru = (0 : dx : (x_giris + yay_uzunlugu + x_cikis))';
 
-    X = zeros(size(s_vektoru));
-    Y = zeros(size(s_vektoru));
-    Psi = zeros(size(s_vektoru));
-    C = zeros(size(s_vektoru));
+    % Taban cizgi ic seridin merkezidir (X0, Y0, Psi0); d_lane saga, yani dis seride kaymadir
+    X0 = zeros(size(s_vektoru));
+    Y0 = zeros(size(s_vektoru));
+    Psi0 = zeros(size(s_vektoru));
+    d_lane = zeros(size(s_vektoru));
+    teta_son = yay_uzunlugu / R_viraj;
 
     for k = 1:length(s_vektoru)
         sk = s_vektoru(k);
         if sk <= x_giris
-            X(k) = sk;
-            Y(k) = 0.0;
-            Psi(k) = 0.0;
-            C(k) = 0.0;
+            X0(k) = sk;
         elseif sk <= x_giris + yay_uzunlugu
             s_viraj = sk - x_giris;
             teta = s_viraj / R_viraj;
-            
+            X0(k) = x_giris + R_viraj * sin(teta);
+            Y0(k) = R_viraj * (1 - cos(teta));
+            Psi0(k) = teta;
+
             % Viraj icinde serit degisimi (s_viraj = 50 m ile 120 m arasi)
-            d_lane = 0.0;
             if s_viraj >= 50 && s_viraj <= 120
                 norm_s = (s_viraj - 50) / 70;
-                d_lane = 3.5 * (10*norm_s^3 - 15*norm_s^4 + 6*norm_s^5);
+                d_lane(k) = 3.5 * (10*norm_s^3 - 15*norm_s^4 + 6*norm_s^5);
             elseif s_viraj > 120
-                d_lane = 3.5;
+                d_lane(k) = 3.5;
             end
-
-            R_efektif = R_viraj + d_lane;
-            X(k) = x_giris + R_efektif * sin(teta);
-            Y(k) = R_efektif * (1 - cos(teta));
-            Psi(k) = mod(teta + pi, 2*pi) - pi;
-            C(k) = 1.0 / R_efektif;
         else
             % Viraj cikisi teget duz yol
             s_cikis = sk - (x_giris + yay_uzunlugu);
-            teta_son = yay_uzunlugu / R_viraj;
-            R_son = R_viraj + 3.5;
-            x_son = x_giris + R_son * sin(teta_son);
-            y_son = R_son * (1 - cos(teta_son));
-            
-            X(k) = x_son + s_cikis * cos(teta_son);
-            Y(k) = y_son + s_cikis * sin(teta_son);
-            Psi(k) = mod(teta_son + pi, 2*pi) - pi;
-            C(k) = 0.0;
+            X0(k) = x_giris + R_viraj * sin(teta_son) + s_cikis * cos(teta_son);
+            Y0(k) = R_viraj * (1 - cos(teta_son)) + s_cikis * sin(teta_son);
+            Psi0(k) = teta_son;
+            d_lane(k) = 3.5;
         end
     end
 
+    % Referans yol: taban cizgiden saga dogru d_lane kadar paralel kayma
+    X = X0 + d_lane .* sin(Psi0);
+    Y = Y0 - d_lane .* cos(Psi0);
+    dX = gradient(X);
+    dY = gradient(Y);
+    Psi = atan2(dY, dX);
+    C = gradient(unwrap(Psi)) ./ hypot(dX, dY);
     R_dizi = 1 ./ (abs(C) + 1e-5);
     senaryo.referans_yol = [X, Y, Psi, R_dizi, C];
 
-    % Virajli Otoyol Koridoru ve Serit Cizgileri
-    w_sol = 5.25;
-    w_sag = 3.50;
-    senaryo.yol_sol_sinir = [X - w_sol * sin(Psi), Y + w_sol * cos(Psi)];
-    senaryo.yol_sag_sinir = [X + w_sag * sin(Psi), Y - w_sag * cos(Psi)];
+    % Virajli Otoyol Koridoru ve Serit Cizgileri (iki serit, taban cizgiye gore sabit)
+    w_sol = 1.75;
+    w_sag = 5.25;
+    w_ayirici = 1.75;
+    senaryo.yol_sol_sinir = [X0 - w_sol * sin(Psi0), Y0 + w_sol * cos(Psi0)];
+    senaryo.yol_sag_sinir = [X0 + w_sag * sin(Psi0), Y0 - w_sag * cos(Psi0)];
     senaryo.serit_cizgileri = {
-        [X + 0.0 * sin(Psi), Y + 0.0 * cos(Psi)] % Merkez serit kesikli cizgisi
+        [X0 + w_ayirici * sin(Psi0), Y0 - w_ayirici * cos(Psi0)] % Ic - dis serit kesikli cizgisi
     };
 
     senaryo.ego_baslangic = [0.0, 0.0, 0.0, senaryo.hedef_hiz];
 
-    % Viraj ici engel (Viraj teget acisina gore dogru yonlendirilmis)
-    idx_eng = min(round((x_giris + 45) / dx), length(X));
-    senaryo.engeller(1) = struct('x', X(idx_eng), 'y', Y(idx_eng), 'psi', Psi(idx_eng), 'v', 0.0, 'ad', 'Viraj İçi Arıza');
+    % Ic seritte viraj ici engel: manevra baslangicindan 60 m ileride, arac dis seride gecmis olur
+    idx_eng = round((x_giris + 110) / dx) + 1;
+    senaryo.engeller(1) = struct('x', X0(idx_eng), 'y', Y0(idx_eng), 'psi', Psi0(idx_eng), 'v', 0.0, 'ad', 'Viraj İçi Arıza');
     senaryo.cevre_araclar = [];
 end

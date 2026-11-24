@@ -1,6 +1,6 @@
 % TEST.M - MKM 505E Tum Yanal Kontrolculerin 5 Senaryoda Karsilastirmali Testi.
 %
-% Bu script, aktif tum yanal kontrolculeri (su an MPC ve CBF; LQR, NDI, SMC
+% Bu script, aktif tum yanal kontrolculeri (su an MPC, CBF ve SMC; LQR, NDI
 % eklendiginde otomatik dahil edilir) 5 farkli surus senaryosunda kosturur.
 % Hem matematiksel metrikleri (max, min, mean, rms) hesaplar hem de her test
 % icin '<senaryo_adi>_<yanalkontrolcu>.png' formatinda grafik kaydeder.
@@ -52,7 +52,7 @@ for i = 1:length(tum_kontrolculer)
 end
 
 fprintf('Aktif Kontrolcüler : %s\n', strjoin(upper(aktif_kontrolculer), ', '));
-fprintf('Boş Bırakılanlar   : LQR, NDI, SMC (Gelecek fazlarda eklenecek)\n');
+fprintf('Boş Bırakılanlar   : %s\n', strjoin(upper(setdiff(tum_kontrolculer, aktif_kontrolculer)), ', '));
 fprintf('Test Edilecek Senaryolar: %s\n\n', strjoin(senaryo_listesi, ', '));
 
 %% 3. BENCHMARK KOSU VE METRIK KAYDI
@@ -76,6 +76,7 @@ tbl_ay_max      = [];
 tbl_risk_max    = [];
 tbl_risk_mean   = [];
 tbl_sure_mean   = [];
+tbl_carpisma    = [];
 
 tic_benchmark = tic;
 
@@ -126,6 +127,21 @@ for s_idx = 1:length(senaryo_listesi)
             ayarlar.CAR = senaryo.arac.CAR;
             ayarlar.LANE_WIDTH = senaryo.arac.LANE_WIDTH;
             kontrolcu = YanalCBF(ayarlar);
+
+        elseif strcmpi(k_kod, 'smc')
+            % Gercek zemin rijitligi (senaryo.arac.CAF) kontrolcuye bilerek verilmez
+            smc_ayarlar.arac_kutlesi          = senaryo.arac.M;
+            smc_ayarlar.on_dingil_mesafesi    = senaryo.arac.LF;
+            smc_ayarlar.arka_dingil_mesafesi  = senaryo.arac.LR;
+            smc_ayarlar.ornekleme_zamani      = dt;
+            smc_ayarlar.maks_direksiyon_acisi = senaryo.arac.maks_direksiyon_acisi;
+            smc_ayarlar.min_direksiyon_acisi  = senaryo.arac.min_direksiyon_acisi;
+            smc_ayarlar.maks_direksiyon_hizi  = senaryo.arac.maks_direksiyon_hizi;
+            kontrolcu = YanalSMC(smc_ayarlar);
+            boylamasina_cbf = BoylamasinaCBF(senaryo.arac);
+
+        else
+            error('Kontrolcu kurulumu eksik: %s', k_kod);
         end
 
         % Ortak Arac Modelini ve Otonom Planlayiciyi Olustur
@@ -145,6 +161,7 @@ for s_idx = 1:length(senaryo_listesi)
         hist_ay    = zeros(adim_sayisi, 1);
         hist_risk  = zeros(adim_sayisi, 1);
         hist_sure  = zeros(adim_sayisi, 1);
+        carpilanlar = {};
 
         surr_veh  = senaryo.cevre_araclar;
 
@@ -158,7 +175,7 @@ for s_idx = 1:length(senaryo_listesi)
                     arac, senaryo.referans_yol, senaryo.hedef_hiz, senaryo.engeller, surr_veh);
 
             % 2. Kontrol adimi
-            if strcmpi(k_kod, 'mpc')
+            if ~strcmpi(k_kod, 'cbf')
                 [delta, bilgi] = kontrolcu.kontrol_hesapla(arac.struct_al(), referans_yol_guncel, hedef_hiz_guncel);
                 engeller = [];
                 if isfield(senaryo, 'engeller'); engeller = senaryo.engeller; end
@@ -205,13 +222,17 @@ for s_idx = 1:length(senaryo_listesi)
                 end
             end
 
-            % Kayit
+            % 6. Carpisma Kontrolu
+            carpilanlar = carpisma_guncelle(carpilanlar, arac, senaryo.engeller);
+            carpilanlar = carpisma_guncelle(carpilanlar, arac, surr_veh);
+
+            % Kayit (direksiyon: komut degil, plant'e uygulanan aci)
             hist_time(step)  = t;
             hist_x(step)     = arac.x;
             hist_y(step)     = arac.y;
             hist_ey(step)    = bilgi.yanal_hata;
             hist_ev(step)    = hiz_hatasi;
-            hist_delta(step) = delta;
+            hist_delta(step) = arac.delta;
             hist_ay(step)    = ay_anlik;
             hist_risk(step)  = risk_puani;
             hist_sure(step)  = bilgi.hesaplama_suresi;
@@ -237,9 +258,10 @@ for s_idx = 1:length(senaryo_listesi)
         m_risk_max   = max(hist_risk);
         m_risk_mean  = mean(hist_risk);
         m_sure_mean  = mean(hist_sure) * 1000;
+        m_carpisma   = length(carpilanlar);
 
-        fprintf('Bitti (|e_y|_max = %.3fm, RMS = %.3fm, |delta|_max = %.2f deg, Risk_max = %.0f)\n', ...
-            m_ey_max, m_ey_rms, m_delta_max, m_risk_max);
+        fprintf('Bitti (|e_y|_max = %.3fm, RMS = %.3fm, |delta|_max = %.2f deg, Risk_max = %.0f, Carpisma = %d)\n', ...
+            m_ey_max, m_ey_rms, m_delta_max, m_risk_max, m_carpisma);
 
         % Diziye Ekle
         tbl_senaryo{end+1, 1}   = s_kod;
@@ -257,6 +279,7 @@ for s_idx = 1:length(senaryo_listesi)
         tbl_risk_max(end+1, 1)  = m_risk_max;
         tbl_risk_mean(end+1, 1) = m_risk_mean;
         tbl_sure_mean(end+1, 1) = m_sure_mean;
+        tbl_carpisma(end+1, 1)  = m_carpisma;
 
         % =================================================================
         % GORSEL CIKTI: senaryo_adi_yanalkontrolcu.png
@@ -306,10 +329,10 @@ fprintf('\nTüm benchmark testleri tamamlandı! (Geçen Süre: %.2f s)\n\n', ben
 
 %% 4. KARSILASTIRMA TABLOSUNUN YAZDIRILMASI
 karsilastirma_tablosu = table(tbl_senaryo, tbl_kontrolcu, tbl_ey_max, tbl_ey_min, tbl_ey_mean, tbl_ey_rms, ...
-    tbl_ev_max, tbl_ev_rms, tbl_delta_max, tbl_delta_rms, tbl_ddelta_max, tbl_ay_max, tbl_risk_max, tbl_risk_mean, tbl_sure_mean, ...
+    tbl_ev_max, tbl_ev_rms, tbl_delta_max, tbl_delta_rms, tbl_ddelta_max, tbl_ay_max, tbl_risk_max, tbl_risk_mean, tbl_sure_mean, tbl_carpisma, ...
     'VariableNames', {'Senaryo', 'Kontrolcu', 'ey_maks_m', 'ey_min_m', 'ey_mean_m', 'ey_rms_m', ...
                       'ev_maks_ms', 'ev_rms_ms', 'delta_maks_deg', 'delta_rms_deg', 'ddelta_maks_degs', ...
-                      'ay_maks_g', 'Risk_maks', 'Risk_mean', 'Sure_ms'});
+                      'ay_maks_g', 'Risk_maks', 'Risk_mean', 'Sure_ms', 'Carpisma'});
 
 fprintf('===============================================================================================================================\n');
 fprintf('                                              KARSILASTIRMALI BENCHMARK TABLOSU                                               \n');
