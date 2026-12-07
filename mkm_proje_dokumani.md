@@ -10,39 +10,47 @@ Proje, genişletilebilir, nesne yönelimli (OOP) ve temiz bir klasör yapısınd
 
 ```text
 /mkm_proje
-├── /utils                 # [YENİ] Genel Matematiksel ve Kontrol Yardımcı Fonksiyonları
+├── /utils                 # Genel Matematiksel ve Kontrol Yardımcı Fonksiyonları
 │   ├── aci_normallestir.m # [-pi, pi] açı normalizasyonu (Tüm kontrolcüler ve modeller için ortak)
-│   └── doyur.m            # Saturation / sınırlandırma fonksiyonu
+│   ├── carpisma_guncelle.m# Ego-engel/trafik çarpışma kontrolü
+│   ├── doyur.m            # Saturation / sınırlandırma fonksiyonu
+│   ├── YanalKontrolUyarlayici.m # MPC, LQR ve NDI fonksiyonları için ortak sınıf arayüzü
+│   └── yol_izdusumu.m     # Ortak yol izdüşümü ve eğrilik hesabı
 ├── /mpc                   # Nesne tabanlı Yanal MPC kontrolcüsü
-│   └── YanalMPC.m         # Çekirdek classdef YanalMPC sınıfı (Titreşimsiz, yumuşatılmış QP)
-├── /cbf                   # CBF-CLF-QP kontrolcü altyapısı (mkm_cbf_deneme korunmuştur)
+│   ├── YanalMPC.m         # Ortak araç ve yol arayüzü
+│   └── mpc_controller.m   # Yanal MPC optimizasyonu
+├── /cbf                   # CBF-CLF-QP kontrolcü altyapısı
 │   ├── BoylamasinaCBF.m   # Boylamasına Hız ve Kaza Önleme Bariyer Sınıfı (CBF-CLF-QP)
 │   ├── mkm_cbf_deneme.m   # Orijinal FSM, CBF bariyer ve trafik simülasyonu
+│   ├── mkm_cbf_deneme_main.m # S1-S4 deneyleri, MAT kaydı ve tanı grafikleri
+│   ├── sollama_cbf_adimi.m # Şerit değişimi fizibilite kontrolü, h_diag ve boylamasına QP
 │   └── YanalCBF.m         # Modüler YanalCBF kontrolcü sınıfı
-├── /lqr                   # [BOŞ] LQR kontrolcüsü için ayrılmış modül klasörü
-├── /ndi                   # [BOŞ] NDI (Nonlinear Dynamic Inversion) için ayrılmış klasör
-├── /smc                   # [BOŞ] SMC (Sliding Mode Control) için ayrılmış klasör
+├── /lqr                   # LQR kontrolcüsü (lqr_controller.m, YanalLQR.m)
+├── /ndi                   # NDI kontrolcüsü (ndi_controller.m, YanalNDI.m)
+├── /smc                   # SMC kontrolcüsü (smc_controller.m, YanalSMC.m, smc_deneme.m)
+├── /simulasyon            # Ortak sürüş adımı, trafik, senaryo kataloğu, şablon ve sonuç metrikleri
 ├── /ui                    # Kullanıcı Arayüzü ve Canlı Görselleştirme Modülü
-│   ├── mkm_arayuz.m       # İnteraktif Kokpit Arayüzü (3D Chase, Hız Slider, HUD, Butonlar)
+│   ├── mkm_arayuz_kokpit.m # İnteraktif Kokpit Arayüzü (3D Chase, Hız Slider, HUD, Butonlar)
 │   ├── arac_gorsel_yardimcisi.m # Yüksek sadakatli 3D araç meşleri ve yol çizicisi
 │   ├── canli_gorsel_baslat.m    # Canlı görselleştirme pencereleri başlatıcısı
-│   └── canli_gorsel_guncelle.m  # 3D tekerlek dönüşü, kamera ve telemetri güncelleyicisi
-├── /cikti                 # Elde edilen tüm PNG grafikleri ve simülasyon kayıtları (/çıktı kavşağı)
+│   ├── canli_gorsel_guncelle.m  # 3D tekerlek dönüşü, kamera ve telemetri güncelleyicisi
+│   ├── makale_ciktilari_uret.m  # Makale CSV, MAT, LaTeX tabloları ve Fig 1-5 üreticisi
+│   ├── sollama_grafikleri.m     # S1-S4 yörünge, tanı grafikleri ve MP4 animasyonu
+│   └── sollama_yolu_ciz.m       # Canlı 2D/3D filtrelenmiş sollama referans çizimi
+├── /cikti                 # Senaryo bazlı PNG grafikleri ve özet (/çıktı kavşağı)
 │   ├── karsilastirma_ozeti.png
-│   ├── senaryo1_mpc.png ... senaryo5_mpc.png
-│   └── senaryo1_cbf.png ... senaryo5_cbf.png
+│   └── senaryoN_kontrolcu.png
+├── /paper_outputs         # test.m sonunda üretilen makale çıktıları (MAT, CSV, LaTeX, Fig 1-5)
 ├── AracModel.m            # Ortak Araç Dinamik Modeli Sınıfı (Tüm kontrolcüler için ortak)
 ├── OtonomKararPlanlayici.m# Ortak Davranış Karar & Dinamik Waypoint Planlayıcısı
-├── senaryo1.m             # Senaryo 1: Kritik Yüksek Hızlı Uzun Geyik Testi (ISO 3888-2 DLC @ 90 km/h - 650 m)
-├── senaryo2.m             # Senaryo 2: Islak/Kaygan Zeminde Uzun Acil Kaçınma ve Model Belirsizliği (500 m)
-├── senaryo3.m             # Senaryo 3: Yüksek Hızlı Çoklu Araç Slalom ve Otoyol Makas (750 m)
-├── senaryo4.m             # Senaryo 4: Yüksek Hızlı Geniş Viraj İçi Acil Kaçınma (550 m, R=150 m)
-├── senaryo5.m             # Senaryo 5: Uzun Parkurlu Agresif S-Virajları (Chicane) ve Rezonans Testi (600 m)
+├── senaryo1.m             # S1: Nominal (Kuru Asfalt, 14 -> 22 m/s)
+├── senaryo2.m             # S2: Yüksek Hız (Kuru Asfalt, 18 -> 30 m/s)
+├── senaryo3.m             # S3: Yağmurlu Zemin (%50 Tutunma Kaybı, Ca = 75 kN/rad)
+├── senaryo4.m             # S4: Acil Kaçınma (L -> BL İptal ve Toparlanma)
 ├── main.m                 # Ana başlatıcı (Kokpit arayüzü veya konsol modu)
-├── test.m                 # Tüm kontrolcüleri 5 senaryoda koşturan karşılaştırmalı benchmark scripti
-└── startup.m              # MATLAB ortam yollarını otomatik yapılandıran script
-├── main.m                 # Ana başlatıcı (Kokpit arayüzü veya konsol modu)
-├── test.m                 # Tüm kontrolcüleri 5 senaryoda koşturan karşılaştırmalı benchmark scripti
+├── mkm_arayuz.m           # Kokpit başlatıcı fonksiyonu
+├── proje_yollari.m        # Tüm alt modül klasörlerini MATLAB yoluna ekleyen yardımcı
+├── test.m                 # Tüm kontrolcüleri 4 senaryoda koşturan benchmark ve makale çıktı scripti
 └── startup.m              # MATLAB ortam yollarını otomatik yapılandıran script
 ```
 
@@ -53,7 +61,7 @@ Proje, genişletilebilir, nesne yönelimli (OOP) ve temiz bir klasör yapısınd
 
 ## 2. Ortak Araç Modeli (`AracModel.m`)
 
-Tüm kontrolcülerin (MPC, CBF, ve gelecekte LQR, NDI, SMC) ortak bir fiziksel araç dinamik gövdesi üzerinden simüle edilmesi için `AracModel` sınıfı geliştirilmiştir.
+Tüm kontrolcülerin (MPC, CBF, LQR, NDI ve SMC) ortak bir fiziksel araç dinamik gövdesi üzerinden simüle edilmesi için `AracModel` sınıfı geliştirilmiştir. Senaryo 6 (REV1) için 10 alt adımlı RK4 entegrasyonu da aynı sınıf içinde desteklenir.
 
 ### 2.1 Model Özellikleri
 - **Durum Vektörü ($x$):**
@@ -89,8 +97,8 @@ Otonom aracın çevresel algı ve durum farkındalığına dayalı olarak ortak 
 
 Sistem, otonom araç mekatroniğinde modern standart olan hibrit kontrol mimarisine sahiptir:
 1. **Yanal Kontrol (Lateral Tracking) -> `YanalMPC.m`:**
-   - 15 adımlık öngörü ufku ($N_p=15$) ve 5 adımlık kontrol ufku ($N_c=5$) ile optimize direksiyon açısı $\delta$ üretir.
-   - QP içerisinde direksiyon değişim ağırlığı ($R_\Delta = 150.0$), sürekli eğrilik interpolasyonu ve EPS düşük geçiren filtre ile direksiyon titreşimleri (chattering) sıfırlanmıştır.
+   - `YanalMPC`, araç durumunu ve yolu `mpc_controller` fonksiyonuna aktarır. Kontrolcü varsayılan olarak 18 adımlık tahmin ve 5 adımlık kontrol ufku kullanır.
+   - QP, direksiyon açısını ve değişim hızını sınırlar. Yanal ivme için gevşetilebilir bir konfor sınırı uygular.
 2. **Boylamasına Kontrol (Longitudinal Safety) -> `BoylamasinaCBF.m`:**
    - Hız takibi (CLF) ve kaza önleme bariyeri (CBF) ile optimum ivme/frenleme $a_{opt}$ üretir.
    - Öndeki çevre araçlar veya bariyerlerle olan güvenli takip mesafesini mutlak olarak garanti eder.
@@ -151,4 +159,4 @@ main;
 cd('mkm_proje');
 test;
 ```
-Tüm 10 senaryo/kontrolcü grafiği ve `karsilastirma_ozeti.png` dosyası doğrudan `/cikti/` klasörüne kaydedilir.
+Tüm 20 senaryo/kontrolcü grafiği ve `karsilastirma_ozeti.png` dosyası `/cikti/` klasörüne, makale tablo ve grafikleri `/paper_outputs/` klasörüne kaydedilir.

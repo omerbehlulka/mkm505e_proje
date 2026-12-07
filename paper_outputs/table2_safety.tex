@@ -1,0 +1,33 @@
+% Otomatik uretilen Makale Tablo 2 (Guvenlik ve CBF-QP Dogrulamasi)
+\begin{table}[t]
+\centering
+\caption{Safety and CBF-CLF-QP Verification Across Scenarios S1--S4.}
+\label{tab:safety_summary}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+\textbf{Scen.} & \textbf{Ctrl.} & \textbf{LC} & \textbf{Abort} & \textbf{$T_{\text{rec}}$ (s)} & \textbf{QP Fail} & \textbf{$d_{\min}$ (m)} & \textbf{$h_{\min}$} \\
+\midrule
+\textbf{S1} & LQR & 3 & 0 & -- & 0 & 1.13 & -9.62 \\
+ & NDI & 3 & 0 & -- & 0 & 1.13 & -10.11 \\
+ & MPC & 3 & 0 & -- & 0 & 1.13 & -10.15 \\
+ & SMC & 3 & 0 & -- & 0 & 1.13 & -9.37 \\
+\midrule
+\textbf{S2} & LQR & 3 & 0 & -- & 0 & 1.13 & -14.97 \\
+ & NDI & 3 & 0 & -- & 0 & 1.13 & -16.05 \\
+ & MPC & 3 & 0 & -- & 0 & 1.13 & -16.05 \\
+ & SMC & 3 & 0 & -- & 0 & 1.13 & -14.73 \\
+\midrule
+\textbf{S3} & LQR & 3 & 0 & -- & 0 & 1.13 & -9.67 \\
+ & NDI & 3 & 0 & -- & 0 & 1.10 & -10.85 \\
+ & MPC & 3 & 0 & -- & 0 & 1.13 & -10.19 \\
+ & SMC & 3 & 0 & -- & 0 & 1.13 & -9.43 \\
+\midrule
+\textbf{S4} & LQR & 1 & 1 & 4.35 & 0 & 0.75 & -4.14 \\
+ & NDI & 1 & 1 & 3.80 & 0 & 0.89 & -4.59 \\
+ & MPC & 1 & 1 & 3.75 & 0 & 0.89 & -4.60 \\
+ & SMC & 1 & 1 & 4.50 & 0 & 0.70 & -3.42 \\
+\bottomrule
+\end{tabular}
+\end{table}

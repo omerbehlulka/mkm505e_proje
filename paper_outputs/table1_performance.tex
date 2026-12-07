@@ -1,0 +1,34 @@
+% Otomatik uretilen Makale Tablo 1 (Performans, Konfor ve Hesaplama Yuku)
+\begin{table*}[t]
+\centering
+\caption{Quantitative Performance Comparison Across Scenarios S1--S4 (Best values per scenario in \textbf{bold}).}
+\label{tab:main_comparison}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrrrrrrr@{}}
+\toprule
+\textbf{Scen.} & \textbf{Ctrl.} & \textbf{$\text{RMSE}_{\text{ref}}$} & \textbf{Max OS} & \textbf{$T_s$} & \textbf{$\max|a_y|$} & \textbf{$\max|j_y|$} & \textbf{$\max|\beta|$} & \textbf{$E_\delta$} & \textbf{Lim.} & \textbf{CPU} \\
+ & & (cm) & (\%) & (s) & (m/s$^2$) & (m/s$^3$) & (deg) & (rad$^2$s) & (\%) & (ms) \\
+\midrule
+\textbf{S1} & LQR & 19.53 & \textbf{0.00} & 5.90 & 1.47 & \textbf{5.4} & 0.38 & 0.0010 & \textbf{0.0} & 1.74 \\
+ & NDI & \textbf{1.52} & \textbf{0.00} & \textbf{5.33} & 3.58 & 39.7 & 0.91 & 0.0021 & 0.8 & \textbf{0.06} \\
+ & MPC & 2.02 & \textbf{0.00} & 5.35 & 2.94 & 23.1 & 0.84 & 0.0022 & \textbf{0.0} & 1.44 \\
+ & SMC & 21.66 & \textbf{0.00} & 6.08 & \textbf{1.26} & 8.0 & \textbf{0.35} & \textbf{0.0008} & \textbf{0.0} & 0.09 \\
+\midrule
+\textbf{S2} & LQR & 18.86 & \textbf{0.00} & 5.90 & 1.54 & \textbf{5.1} & 0.23 & 0.0005 & \textbf{0.0} & 1.02 \\
+ & NDI & \textbf{1.50} & \textbf{0.00} & \textbf{5.33} & 3.62 & 39.7 & 0.63 & 0.0013 & 0.6 & 0.04 \\
+ & MPC & 2.16 & \textbf{0.00} & 5.35 & 2.78 & 19.8 & 0.52 & 0.0013 & \textbf{0.0} & 1.62 \\
+ & SMC & 20.94 & \textbf{0.00} & 6.07 & \textbf{1.31} & 8.0 & \textbf{0.20} & \textbf{0.0004} & \textbf{0.0} & \textbf{0.03} \\
+\midrule
+\textbf{S3} & LQR & 19.94 & \textbf{0.00} & 5.85 & 1.49 & \textbf{3.5} & 0.51 & 0.0017 & \textbf{0.0} & 0.76 \\
+ & NDI & 10.27 & 1.64 & \textbf{4.12} & 1.93 & 19.8 & 0.74 & 0.0023 & 0.8 & 0.03 \\
+ & MPC & \textbf{4.12} & \textbf{0.00} & 5.30 & 2.29 & 12.1 & 0.87 & 0.0040 & \textbf{0.0} & 1.33 \\
+ & SMC & 21.99 & \textbf{0.00} & 6.03 & \textbf{1.22} & 5.3 & \textbf{0.47} & \textbf{0.0013} & \textbf{0.0} & \textbf{0.02} \\
+\midrule
+\textbf{S4} & LQR & 17.51 & \textbf{0.00} & 5.90 & 1.82 & \textbf{8.0} & 0.59 & 0.0018 & \textbf{0.0} & 0.72 \\
+ & NDI & \textbf{1.31} & \textbf{0.00} & \textbf{5.30} & 3.93 & 39.7 & 1.14 & 0.0034 & 0.8 & 0.03 \\
+ & MPC & 1.95 & \textbf{0.00} & 5.35 & 3.46 & 27.5 & 1.11 & 0.0036 & \textbf{0.0} & 1.44 \\
+ & SMC & 18.85 & \textbf{0.00} & 6.10 & \textbf{1.61} & 12.6 & \textbf{0.53} & \textbf{0.0014} & \textbf{0.0} & \textbf{0.02} \\
+\bottomrule
+\end{tabular}
+\end{table*}

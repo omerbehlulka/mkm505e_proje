@@ -2,17 +2,17 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
 % MKM_ARAYUZ - Otonom Arac Yanal Kontrol Kokpiti ve Gelismis Simulasyon Arayuzu.
 %
 % Bu interaktif arayuz;
-%   - 5 farkli zorlu surus senaryosu arasinda aninda gecis,
-%   - Yanal kontrolcu secimi (MPC, CBF ve yakinda LQR, NDI, SMC),
-%   - Oynatma hizi ayari (0.25x Agir Cekim, 0.5x, 1.0x Gercek Zamanli, 2.0x, Maksimum Hiz),
-%   - Oynat (Play), Duraklat (Pause), Adim Adim (Step) ve Sifirla (Reset) butonlari,
-%   - 3D Arkadan Takip (Chase Camera) ve 2D Kusbakisi yol gorunumu,
-%   - Dinamik direksiyon acisiyla donen on tekerleklere sahip gercekci 3D arac modeli,
-%   - Anlik dijital HUD telemetri kartlari ve senkronize zaman serisi grafiklerini sunar.
+%   - 4 farkli otoyol sollama senaryosu (S1-S4) arasinda aninda gecis,
+%   - Tekli kontrolcu (MPC, CBF, LQR, NDI, SMC) veya 4 kontrolcu es zamanli
+%     hayalet karsilastirma ('hepsi': MPC + NDI + LQR + SMC),
+%   - Legend uzerinden tiklayarak herhangi bir kontrolcuyu anlik acip/kapatma,
+%   - Oynatma hizi ayari (0.25x, 0.5x, 1.0x, 2.0x, MAX),
+%   - Oynat, Duraklat, Adim ve Sifirla butonlari,
+%   - Genis gorus acili 3D Chase Camera, 2D Kusbakisi ve dinamik Y-eksenli telemetri sunar.
 %
 % Parametreler:
-%   varsayilan_senaryo   : 'senaryo1'..'senaryo5' (varsayilan: 'senaryo1')
-%   varsayilan_kontrolcu : 'mpc' veya 'cbf' (varsayilan: 'mpc')
+%   varsayilan_senaryo   : 'senaryo1'..'senaryo4' (varsayilan: 'senaryo1')
+%   varsayilan_kontrolcu : 'mpc', 'cbf', 'lqr', 'ndi', 'smc' veya 'hepsi' (varsayilan: 'mpc')
 %   otomatik_oynat       : true / false (varsayilan: false)
 %   maksimum_adim        : Belirli adim sonra durdurma (testler icin, varsayilan: Inf)
 %
@@ -26,31 +26,26 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
     % Modul yollarini ekle
     ui_dizin = fileparts(mfilename('fullpath'));
     if isempty(ui_dizin); ui_dizin = pwd; end
-    kok_dizin = fileparts(ui_dizin); % mkm_proje
+    kok_dizin = fileparts(ui_dizin);
     if ~exist(fullfile(kok_dizin, 'AracModel.m'), 'file')
-        kok_dizin = ui_dizin; % Eger zaten kok dizindeyse
+        kok_dizin = ui_dizin;
     end
 
     addpath(ui_dizin);
     addpath(kok_dizin);
-    addpath(fullfile(kok_dizin, 'utils'));
-    addpath(fullfile(kok_dizin, 'mpc'));
-    addpath(fullfile(kok_dizin, 'cbf'));
-    addpath(fullfile(kok_dizin, 'lqr'));
-    addpath(fullfile(kok_dizin, 'ndi'));
-    addpath(fullfile(kok_dizin, 'smc'));
-    addpath(fullfile(kok_dizin, 'cikti'));
+    proje_yollari();
 
     % Ekran boyutlari ve ana pencere
     ekran = get(groot, 'ScreenSize');
-    W = min(1440, floor(ekran(3) * 0.96));
-    H = min(900,  floor(ekran(4) * 0.92));
+    W = min(1560, floor(ekran(3) * 0.96));
+    H = min(940,  floor(ekran(4) * 0.92));
     pos_x = max(10, floor((ekran(3) - W) / 2));
     pos_y = max(30, floor((ekran(4) - H) / 2));
 
     fig = figure('Name', 'MKM 505E: Otonom Arac Kontrol Kokpiti (3D Chase & Telemetri)', ...
                  'NumberTitle', 'off', ...
                  'Position', [pos_x, pos_y, W, H], ...
+                 'WindowState', 'maximized', ...
                  'Color', [0.10, 0.12, 0.15], ...
                  'MenuBar', 'none', ...
                  'ToolBar', 'figure', ...
@@ -60,43 +55,34 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
     % 1. UST KONTROL PANELI (RIBBON TOOLBAR)
     % =========================================================================
     pnl_kontrol = uipanel('Parent', fig, ...
-                          'Position', [0.01, 0.89, 0.98, 0.10], ...
+                          'Position', [0.01, 0.905, 0.98, 0.088], ...
                           'BackgroundColor', [0.14, 0.17, 0.22], ...
                           'BorderType', 'line', 'HighlightColor', [0.25, 0.30, 0.38]);
 
     % 1.1 Senaryo Secimi
     uicontrol('Parent', pnl_kontrol, 'Style', 'text', ...
-              'Units', 'normalized', 'Position', [0.01, 0.55, 0.08, 0.35], ...
+              'Units', 'normalized', 'Position', [0.008, 0.56, 0.12, 0.36], ...
               'String', 'Sürüş Senaryosu:', 'FontWeight', 'bold', 'FontSize', 9, ...
               'ForegroundColor', [0.8, 0.85, 0.9], 'BackgroundColor', [0.14, 0.17, 0.22], ...
               'HorizontalAlignment', 'left');
 
-    senaryo_etiketleri = { ...
-        'S1: Kritik Geyik Testi (650m @ 90 km/h)', ...
-        'S2: Islak Zemin Model Belirsizligi (500m @ 65 km/h)', ...
-        'S3: Otoyol Coklu Arac Slalom (750m @ 80 km/h)', ...
-        'S4: Genis Viraj Ici Kacinma (550m @ 72 km/h)', ...
-        'S5: Uzun Agresif Chicane Rezonans (600m @ 65 km/h)'};
-
+    [senaryo_kodlari, senaryo_etiketleri] = senaryo_katalogu();
     popup_senaryo = uicontrol('Parent', pnl_kontrol, 'Style', 'popupmenu', ...
-                              'Units', 'normalized', 'Position', [0.01, 0.12, 0.20, 0.42], ...
+                              'Units', 'normalized', 'Position', [0.008, 0.12, 0.175, 0.42], ...
                               'String', senaryo_etiketleri, ...
                               'FontSize', 9, 'BackgroundColor', [0.22, 0.26, 0.33], ...
                               'ForegroundColor', 'w', 'Callback', @senaryo_degisti_cb);
 
-    % Varsayilan index
-    switch lower(varsayilan_senaryo)
-        case 'senaryo1'; set(popup_senaryo, 'Value', 1);
-        case 'senaryo2'; set(popup_senaryo, 'Value', 2);
-        case 'senaryo3'; set(popup_senaryo, 'Value', 3);
-        case 'senaryo4'; set(popup_senaryo, 'Value', 4);
-        case 'senaryo5'; set(popup_senaryo, 'Value', 5);
-        otherwise;       set(popup_senaryo, 'Value', 1);
+    if isnumeric(varsayilan_senaryo)
+        varsayilan_senaryo = sprintf('senaryo%d', varsayilan_senaryo);
     end
+    s_val = find(strcmpi(varsayilan_senaryo, senaryo_kodlari), 1);
+    if isempty(s_val); s_val = 1; varsayilan_senaryo = senaryo_kodlari{1}; end
+    set(popup_senaryo, 'Value', s_val);
 
-    % 1.2 Yanal Kontrolcu Secimi
+    % 1.2 Yanal Kontrolcu Secimi + 4 Kontrolcu Hayalet Dugmesi
     uicontrol('Parent', pnl_kontrol, 'Style', 'text', ...
-              'Units', 'normalized', 'Position', [0.22, 0.55, 0.09, 0.35], ...
+              'Units', 'normalized', 'Position', [0.190, 0.56, 0.12, 0.36], ...
               'String', 'Yanal Kontrolcü:', 'FontWeight', 'bold', 'FontSize', 9, ...
               'ForegroundColor', [0.8, 0.85, 0.9], 'BackgroundColor', [0.14, 0.17, 0.22], ...
               'HorizontalAlignment', 'left');
@@ -104,87 +90,104 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
     kontrolcu_etiketleri = { ...
         'MPC (Model Predictive Control)', ...
         'CBF (Control Barrier Functions)', ...
-        '[LQR - Gelecek Faz]', ...
-        '[NDI - Gelecek Faz]', ...
-        '[SMC - Gelecek Faz]'};
+        'LQR (Linear Quadratic Regulator)', ...
+        'NDI (Nonlinear Dynamic Inversion)', ...
+        'SMC (Sliding Mode Control)', ...
+        '4 Kontrolcü (Hayalet: MPC+NDI+LQR+SMC)'};
+    kontrolcu_kodlari = {'mpc', 'cbf', 'lqr', 'ndi', 'smc', 'hepsi'};
 
     popup_kontrolcu = uicontrol('Parent', pnl_kontrol, 'Style', 'popupmenu', ...
-                                'Units', 'normalized', 'Position', [0.22, 0.12, 0.15, 0.42], ...
+                                'Units', 'normalized', 'Position', [0.190, 0.12, 0.155, 0.42], ...
                                 'String', kontrolcu_etiketleri, ...
                                 'FontSize', 9, 'BackgroundColor', [0.22, 0.26, 0.33], ...
                                 'ForegroundColor', 'w', 'Callback', @kontrolcu_degisti_cb);
 
-    if strcmpi(varsayilan_kontrolcu, 'cbf')
-        set(popup_kontrolcu, 'Value', 2);
-    else
-        set(popup_kontrolcu, 'Value', 1);
-    end
+    if strcmpi(varsayilan_kontrolcu, 'all'); varsayilan_kontrolcu = 'hepsi'; end
+    k_val = find(strcmpi(varsayilan_kontrolcu, kontrolcu_kodlari), 1);
+    if isempty(k_val); k_val = 1; varsayilan_kontrolcu = 'mpc'; end
+    set(popup_kontrolcu, 'Value', k_val);
 
-    % 1.3 Oynatma Butonlari
+    btn_hayalet = uicontrol('Parent', pnl_kontrol, 'Style', 'togglebutton', ...
+                            'Units', 'normalized', 'Position', [0.348, 0.14, 0.062, 0.72], ...
+                            'String', '4 Kontrolcü', 'FontWeight', 'bold', 'FontSize', 8.5, ...
+                            'Tag', 'btn_hayalet', ...
+                            'Value', double(strcmpi(varsayilan_kontrolcu, 'hepsi')), ...
+                            'TooltipString', 'MPC, NDI, LQR ve SMC hayaletlerini eş zamanlı izle (Legend ile aç/kapat)', ...
+                            'ForegroundColor', 'w', 'Callback', @hayalet_mod_cb);
+    hayalet_buton_stili_guncelle(btn_hayalet);
+
+    % 1.3 Oynatma ve Video Kayit Butonlari
     btn_oynat = uicontrol('Parent', pnl_kontrol, 'Style', 'pushbutton', ...
-                          'Units', 'normalized', 'Position', [0.38, 0.15, 0.065, 0.70], ...
-                          'String', '▶ Oynat', 'FontWeight', 'bold', 'FontSize', 10, ...
+                          'Units', 'normalized', 'Position', [0.414, 0.14, 0.060, 0.72], ...
+                          'String', '▶ Oynat', 'FontWeight', 'bold', 'FontSize', 8.5, ...
                           'Tag', 'btn_oynat', ...
                           'BackgroundColor', [0.15, 0.55, 0.35], 'ForegroundColor', 'w', ...
                           'Callback', @oynat_cb);
 
     btn_duraklat = uicontrol('Parent', pnl_kontrol, 'Style', 'pushbutton', ...
-                             'Units', 'normalized', 'Position', [0.45, 0.15, 0.065, 0.70], ...
-                             'String', '⏸ Duraklat', 'FontWeight', 'bold', 'FontSize', 10, ...
+                             'Units', 'normalized', 'Position', [0.477, 0.14, 0.056, 0.72], ...
+                             'String', '⏸ Duraklat', 'FontWeight', 'bold', 'FontSize', 8.5, ...
                              'Tag', 'btn_duraklat', ...
                              'BackgroundColor', [0.75, 0.50, 0.10], 'ForegroundColor', 'w', ...
                              'Callback', @duraklat_cb);
 
     btn_adim = uicontrol('Parent', pnl_kontrol, 'Style', 'pushbutton', ...
-                         'Units', 'normalized', 'Position', [0.52, 0.15, 0.055, 0.70], ...
-                         'String', '⏯ Adım', 'FontWeight', 'bold', 'FontSize', 9, ...
+                         'Units', 'normalized', 'Position', [0.536, 0.14, 0.044, 0.72], ...
+                         'String', '⏯ Adım', 'FontWeight', 'bold', 'FontSize', 8.5, ...
                          'Tag', 'btn_adim', ...
                          'BackgroundColor', [0.25, 0.30, 0.40], 'ForegroundColor', 'w', ...
                          'Callback', @adim_cb);
 
     btn_sifirla = uicontrol('Parent', pnl_kontrol, 'Style', 'pushbutton', ...
-                            'Units', 'normalized', 'Position', [0.58, 0.15, 0.055, 0.70], ...
-                            'String', '🔄 Sıfırla', 'FontWeight', 'bold', 'FontSize', 9, ...
+                            'Units', 'normalized', 'Position', [0.583, 0.14, 0.044, 0.72], ...
+                            'String', '🔄 Sıfırla', 'FontWeight', 'bold', 'FontSize', 8.5, ...
                             'Tag', 'btn_sifirla', ...
                             'BackgroundColor', [0.65, 0.20, 0.20], 'ForegroundColor', 'w', ...
                             'Callback', @sifirla_cb);
 
+    btn_video = uicontrol('Parent', pnl_kontrol, 'Style', 'pushbutton', ...
+                          'Units', 'normalized', 'Position', [0.630, 0.14, 0.052, 0.72], ...
+                          'String', '🎬 Video', 'FontWeight', 'bold', 'FontSize', 8.5, ...
+                          'Tag', 'btn_video', ...
+                          'TooltipString', 'Kasmadan arka planda MP4 video olarak kaydet (cikti/)', ...
+                          'BackgroundColor', [0.16, 0.42, 0.68], 'ForegroundColor', 'w', ...
+                          'Callback', @video_kaydet_cb);
+
     % 1.4 Oynatma Hizi Ayari (Slider ve Hiz Butonlari)
     txt_hiz = uicontrol('Parent', pnl_kontrol, 'Style', 'text', ...
-                        'Units', 'normalized', 'Position', [0.65, 0.55, 0.16, 0.35], ...
+                        'Units', 'normalized', 'Position', [0.688, 0.56, 0.135, 0.36], ...
                         'String', 'Oynatma Hızı: 1.00x (Gerçek Zamanlı)', 'FontWeight', 'bold', ...
-                        'FontSize', 9, 'ForegroundColor', [0.4, 0.9, 1.0], ...
+                        'FontSize', 8.2, 'ForegroundColor', [0.4, 0.9, 1.0], ...
                         'BackgroundColor', [0.14, 0.17, 0.22], 'HorizontalAlignment', 'left');
 
     slider_hiz = uicontrol('Parent', pnl_kontrol, 'Style', 'slider', ...
-                           'Units', 'normalized', 'Position', [0.65, 0.15, 0.16, 0.35], ...
+                           'Units', 'normalized', 'Position', [0.688, 0.15, 0.135, 0.35], ...
                            'Min', 0.1, 'Max', 3.0, 'Value', 1.0, ...
                            'BackgroundColor', [0.20, 0.24, 0.30], ...
                            'Callback', @slider_hiz_cb);
 
-    % Hiz Onayari Butonlari
     uicontrol('Parent', pnl_kontrol, 'Style', 'pushbutton', ...
-              'Units', 'normalized', 'Position', [0.82, 0.15, 0.032, 0.70], ...
+              'Units', 'normalized', 'Position', [0.826, 0.14, 0.032, 0.72], ...
               'String', '0.25x', 'FontSize', 8, 'BackgroundColor', [0.20, 0.25, 0.32], ...
               'ForegroundColor', 'w', 'Callback', @(~,~) hiz_ayar_fonk(0.25));
 
     uicontrol('Parent', pnl_kontrol, 'Style', 'pushbutton', ...
-              'Units', 'normalized', 'Position', [0.855, 0.15, 0.032, 0.70], ...
+              'Units', 'normalized', 'Position', [0.860, 0.14, 0.032, 0.72], ...
               'String', '0.5x', 'FontSize', 8, 'BackgroundColor', [0.20, 0.25, 0.32], ...
               'ForegroundColor', 'w', 'Callback', @(~,~) hiz_ayar_fonk(0.50));
 
     uicontrol('Parent', pnl_kontrol, 'Style', 'pushbutton', ...
-              'Units', 'normalized', 'Position', [0.890, 0.15, 0.032, 0.70], ...
+              'Units', 'normalized', 'Position', [0.894, 0.14, 0.032, 0.72], ...
               'String', '1.0x', 'FontSize', 8, 'BackgroundColor', [0.20, 0.25, 0.32], ...
               'ForegroundColor', 'w', 'Callback', @(~,~) hiz_ayar_fonk(1.00));
 
     uicontrol('Parent', pnl_kontrol, 'Style', 'pushbutton', ...
-              'Units', 'normalized', 'Position', [0.925, 0.15, 0.032, 0.70], ...
+              'Units', 'normalized', 'Position', [0.928, 0.14, 0.032, 0.72], ...
               'String', '2.0x', 'FontSize', 8, 'BackgroundColor', [0.20, 0.25, 0.32], ...
               'ForegroundColor', 'w', 'Callback', @(~,~) hiz_ayar_fonk(2.00));
 
     uicontrol('Parent', pnl_kontrol, 'Style', 'pushbutton', ...
-              'Units', 'normalized', 'Position', [0.960, 0.15, 0.032, 0.70], ...
+              'Units', 'normalized', 'Position', [0.962, 0.14, 0.032, 0.72], ...
               'String', 'MAX', 'FontWeight', 'bold', 'FontSize', 8, ...
               'BackgroundColor', [0.45, 0.25, 0.55], 'ForegroundColor', 'w', ...
               'Callback', @(~,~) hiz_ayar_fonk(999.0));
@@ -193,36 +196,36 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
     % 2. DIJITAL HUD / KPI TELEMETRI KARTLARI
     % =========================================================================
     pnl_hud = uipanel('Parent', fig, ...
-                      'Position', [0.01, 0.835, 0.98, 0.05], ...
+                      'Position', [0.01, 0.855, 0.98, 0.044], ...
                       'BackgroundColor', [0.12, 0.15, 0.19], ...
                       'BorderType', 'none');
 
     card_zaman = uicontrol('Parent', pnl_hud, 'Style', 'text', ...
-                           'Units', 'normalized', 'Position', [0.00, 0.05, 0.20, 0.90], ...
+                           'Units', 'normalized', 'Position', [0.00, 0.05, 0.195, 0.90], ...
                            'String', 'SÜRE: 0.00 s / 0.0 s (0%)', 'FontWeight', 'bold', ...
                            'FontSize', 9, 'ForegroundColor', [0.9, 0.9, 0.9], ...
                            'BackgroundColor', [0.15, 0.18, 0.24]);
 
     card_hiz = uicontrol('Parent', pnl_hud, 'Style', 'text', ...
-                         'Units', 'normalized', 'Position', [0.205, 0.05, 0.19, 0.90], ...
+                         'Units', 'normalized', 'Position', [0.200, 0.05, 0.185, 0.90], ...
                          'String', 'HIZ: 0.0 km/h', 'FontWeight', 'bold', ...
                          'FontSize', 9, 'ForegroundColor', [0.4, 0.85, 1.0], ...
                          'BackgroundColor', [0.15, 0.18, 0.24]);
 
     card_hata = uicontrol('Parent', pnl_hud, 'Style', 'text', ...
-                          'Units', 'normalized', 'Position', [0.400, 0.05, 0.22, 0.90], ...
-                          'String', 'YANAL HATA: 0.000 m (Maks: 0.000 m)', 'FontWeight', 'bold', ...
+                          'Units', 'normalized', 'Position', [0.390, 0.05, 0.235, 0.90], ...
+                          'String', 'YANAL HATA: 0.000 m', 'FontWeight', 'bold', ...
                           'FontSize', 9, 'ForegroundColor', [1.0, 0.6, 0.9], ...
                           'BackgroundColor', [0.15, 0.18, 0.24]);
 
     card_steer = uicontrol('Parent', pnl_hud, 'Style', 'text', ...
-                           'Units', 'normalized', 'Position', [0.625, 0.05, 0.18, 0.90], ...
+                           'Units', 'normalized', 'Position', [0.630, 0.05, 0.180, 0.90], ...
                            'String', 'DİREKSİYON: 0.00°', 'FontWeight', 'bold', ...
                            'FontSize', 9, 'ForegroundColor', [0.95, 0.85, 0.3], ...
                            'BackgroundColor', [0.15, 0.18, 0.24]);
 
     card_risk = uicontrol('Parent', pnl_hud, 'Style', 'text', ...
-                          'Units', 'normalized', 'Position', [0.810, 0.05, 0.19, 0.90], ...
+                          'Units', 'normalized', 'Position', [0.815, 0.05, 0.185, 0.90], ...
                           'String', 'RİSK: 0 / 100 [ GÜVENLİ ]', 'FontWeight', 'bold', ...
                           'FontSize', 9, 'ForegroundColor', [0.3, 0.95, 0.5], ...
                           'BackgroundColor', [0.15, 0.18, 0.24]);
@@ -230,50 +233,63 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
     % =========================================================================
     % 3. GORSELLESTIRME EKSENLERI (3D CHASE CAMERA & 2D KUSBAKISI)
     % =========================================================================
-    % 3.1 Sol Panel: 3D Arkadan Takip (Chase Camera)
-    ax_3d = axes('Parent', fig, 'Position', [0.03, 0.33, 0.58, 0.49]);
-    hold(ax_3d, 'on'); grid(ax_3d, 'on'); axis(ax_3d, 'equal');
-    set(ax_3d, 'Color', [0.14, 0.16, 0.20], ...
-               'XColor', [0.6, 0.65, 0.7], 'YColor', [0.6, 0.65, 0.7], 'ZColor', [0.6, 0.65, 0.7], ...
-               'GridColor', [0.30, 0.35, 0.42], 'GridAlpha', 0.5);
+    % 3D ekseni uipanel icine alinarak perspektif tasmasi kesin olarak kesilir
+    pnl_3d = uipanel('Parent', fig, ...
+                     'Position', [0.015, 0.315, 0.545, 0.530], ...
+                     'Title', ' 3D Arkadan Takip (Chase Camera) — Legend ile Kontrolcü Aç/Kapat ', ...
+                     'TitlePosition', 'centertop', 'FontWeight', 'bold', 'FontSize', 10, ...
+                     'ForegroundColor', 'w', 'BackgroundColor', [0.13, 0.16, 0.20], ...
+                     'BorderType', 'line', 'HighlightColor', [0.28, 0.34, 0.42]);
+
+    ax_3d = axes('Parent', pnl_3d, 'Position', [0.02, 0.04, 0.96, 0.92]);
+    hold(ax_3d, 'on'); grid(ax_3d, 'on');
+    daspect(ax_3d, [1, 1, 1]);
+    camproj(ax_3d, 'perspective');
+    set(ax_3d, 'Color', [0.13, 0.16, 0.20], 'ClippingStyle', 'rectangle', 'SortMethod', 'depth', ...
+               'XColor', [0.65, 0.70, 0.76], 'YColor', [0.65, 0.70, 0.76], 'ZColor', [0.65, 0.70, 0.76], ...
+               'GridColor', [0.30, 0.35, 0.42], 'GridAlpha', 0.40);
+    camup(ax_3d, [0, 0, 1]);
+    camva(ax_3d, 48);
+    ylim(ax_3d, [-10.5, 10.5]);
+    zlim(ax_3d, [-0.5, 10.0]);
     xlabel(ax_3d, 'X [m]', 'Color', [0.75, 0.8, 0.85]);
     ylabel(ax_3d, 'Y [m]', 'Color', [0.75, 0.8, 0.85]);
     zlabel(ax_3d, 'Z [m]', 'Color', [0.75, 0.8, 0.85]);
-    title(ax_3d, '3D Arkadan Takip (Chase Camera) Gerçek Zamanlı Plot', ...
-          'Color', 'w', 'FontSize', 11, 'FontWeight', 'bold');
 
-    % 3.2 Sag Panel: 2D Kusbakisi Genel Guzergah Haritasi
-    ax_2d = axes('Parent', fig, 'Position', [0.65, 0.33, 0.33, 0.49]);
-    hold(ax_2d, 'on'); grid(ax_2d, 'on'); axis(ax_2d, 'equal');
-    set(ax_2d, 'Color', [0.14, 0.16, 0.20], ...
-               'XColor', [0.6, 0.65, 0.7], 'YColor', [0.6, 0.65, 0.7], ...
-               'GridColor', [0.30, 0.35, 0.42], 'GridAlpha', 0.5);
+    pnl_2d = uipanel('Parent', fig, ...
+                     'Position', [0.570, 0.315, 0.415, 0.530], ...
+                     'Title', ' 2D Kuşbakışı Güzergâh Takibi (Şeritler & Hayaletler) ', ...
+                     'TitlePosition', 'centertop', 'FontWeight', 'bold', 'FontSize', 10, ...
+                     'ForegroundColor', 'w', 'BackgroundColor', [0.13, 0.16, 0.20], ...
+                     'BorderType', 'line', 'HighlightColor', [0.28, 0.34, 0.42]);
+
+    ax_2d = axes('Parent', pnl_2d, 'Position', [0.09, 0.13, 0.88, 0.82]);
+    hold(ax_2d, 'on'); grid(ax_2d, 'on');
+    set(ax_2d, 'Color', [0.13, 0.16, 0.20], 'ClippingStyle', 'rectangle', ...
+               'XColor', [0.65, 0.70, 0.76], 'YColor', [0.65, 0.70, 0.76], ...
+               'GridColor', [0.30, 0.35, 0.42], 'GridAlpha', 0.45);
     xlabel(ax_2d, 'X Konumu [m]', 'Color', [0.75, 0.8, 0.85], 'FontSize', 9);
     ylabel(ax_2d, 'Y Konumu [m]', 'Color', [0.75, 0.8, 0.85], 'FontSize', 9);
-    title(ax_2d, '2D Kuşbakışı Güzergâh Takibi', ...
-          'Color', 'w', 'FontSize', 11, 'FontWeight', 'bold');
+    ylim(ax_2d, [-9.0, 9.0]);
 
     % =========================================================================
-    % 4. CANLI TELEMETRI ZAMAN SERILERI (ALT PANEL)
+    % 4. CANLI TELEMETRI ZAMAN SERILERI (ALT PANEL — DINAMIK Y-EKSENLI)
     % =========================================================================
-    % 4.1 Direksiyon Acisi Plotu
-    ax_tel_delta = axes('Parent', fig, 'Position', [0.04, 0.06, 0.28, 0.21]);
+    ax_tel_delta = axes('Parent', fig, 'Position', [0.042, 0.055, 0.278, 0.195]);
     hold(ax_tel_delta, 'on'); grid(ax_tel_delta, 'on');
     set(ax_tel_delta, 'Color', [0.14, 0.16, 0.20], 'XColor', [0.7, 0.75, 0.8], 'YColor', [0.7, 0.75, 0.8]);
     ylabel(ax_tel_delta, '\delta [\circ]', 'Color', 'w', 'FontWeight', 'bold');
     xlabel(ax_tel_delta, 'Zaman [s]', 'Color', 'w');
     title(ax_tel_delta, 'Direksiyon Açısı Kontrolü (\delta)', 'Color', 'w', 'FontSize', 9);
 
-    % 4.2 Yanal Hata Plotu
-    ax_tel_hata = axes('Parent', fig, 'Position', [0.36, 0.06, 0.28, 0.21]);
+    ax_tel_hata = axes('Parent', fig, 'Position', [0.368, 0.055, 0.278, 0.195]);
     hold(ax_tel_hata, 'on'); grid(ax_tel_hata, 'on');
     set(ax_tel_hata, 'Color', [0.14, 0.16, 0.20], 'XColor', [0.7, 0.75, 0.8], 'YColor', [0.7, 0.75, 0.8]);
     ylabel(ax_tel_hata, 'e_y [m]', 'Color', 'w', 'FontWeight', 'bold');
     xlabel(ax_tel_hata, 'Zaman [s]', 'Color', 'w');
     title(ax_tel_hata, 'Yanal Takip Hatası (e_y)', 'Color', 'w', 'FontSize', 9);
 
-    % 4.3 Risk Puani Plotu
-    ax_tel_risk = axes('Parent', fig, 'Position', [0.68, 0.06, 0.29, 0.21]);
+    ax_tel_risk = axes('Parent', fig, 'Position', [0.695, 0.055, 0.285, 0.195]);
     hold(ax_tel_risk, 'on'); grid(ax_tel_risk, 'on');
     set(ax_tel_risk, 'Color', [0.14, 0.16, 0.20], 'XColor', [0.7, 0.75, 0.8], 'YColor', [0.7, 0.75, 0.8]);
     ylabel(ax_tel_risk, 'Risk (0-100)', 'Color', 'w', 'FontWeight', 'bold');
@@ -284,22 +300,29 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
     % 5. UYGULAMA DURUM YAPISI (STATE INITIALIZATION)
     % =========================================================================
     state = struct();
-    state.calisiyor        = otomatik_oynat; % Play/Pause durumu
-    state.tek_adim         = false;          % Step durumu
-    state.sifirla          = false;          % Reset flag
-    state.kapatildi        = false;          % Figure kapatilma flag
-    state.hiz_carpani      = 1.0;            % Oynatma hiz katsayisi
-    state.senaryo_kodu     = varsayilan_senaryo;
-    state.kontrolcu_kodu   = varsayilan_kontrolcu;
-    state.adim             = 1;
-    state.dt               = 0.05;
-    state.toplam_adim      = 1;
+    state.calisiyor           = otomatik_oynat;
+    state.tek_adim            = false;
+    state.sifirla             = false;
+    state.sifirla_sonra_oynat = false;
+    state.kapatildi           = false;
+    state.hiz_carpani         = 1.0;
+    state.senaryo_kodu        = varsayilan_senaryo;
+    state.kontrolcu_kodu      = varsayilan_kontrolcu;
+    if strcmpi(varsayilan_kontrolcu, 'hepsi')
+        state.son_tekli_kontrolcu = 'mpc';
+    else
+        state.son_tekli_kontrolcu = lower(varsayilan_kontrolcu);
+    end
+    state.adim                = 1;
+    state.dt                  = 0.05;
+    state.toplam_adim         = 1;
+    state.gorunur             = true;
+    state.aktif_kodlar        = {lower(varsayilan_kontrolcu)};
 
     if otomatik_oynat
         set(btn_oynat, 'String', '▶ Oynatılıyor', 'BackgroundColor', [0.10, 0.70, 0.30]);
     end
 
-    % Gorsel nesne tutuculari (Handles)
     gorseller = struct();
     gorseller.ax_3d        = ax_3d;
     gorseller.ax_2d        = ax_2d;
@@ -312,138 +335,127 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
     gorseller.hud_steer    = card_steer;
     gorseller.hud_risk     = card_risk;
     gorseller.btn_oynat    = btn_oynat;
+    gorseller.legend_cb    = @legend_tikla_cb;
 
-    % Ilk senaryoyu ve kontrolcuyu yukle
-    [senaryo, kontrolcu, ego, gorseller, state] = senaryo_ve_kontrolcu_yukle( ...
+    % Ilk senaryoyu ve kontrolcu(ler)i yukle
+    [senaryo, sim_list, ego_list, gorseller, state] = senaryo_ve_kontrolcu_yukle( ...
         varsayilan_senaryo, varsayilan_kontrolcu, gorseller, state);
 
-    % State'i figure icine kaydet
     setappdata(fig, 'state', state);
+    setappdata(fig, 'gorseller', gorseller);
+    setappdata(fig, 'senaryo', senaryo);
+    setappdata(fig, 'ego_list', ego_list);
 
     % =========================================================================
-    % 6. OPTIMIZE ANA SIMULASYON VE OYNATMA DONGUSU
+    % 6. OPTIMIZE ANA SIMULASYON VE OYNATMA DONGUSU (Gercek zamanli kare atlama)
     % =========================================================================
+    son_cizim_tic = tic;
+    sim_birikim   = 0.0;
     while isvalid(fig) && ~state.kapatildi
-        % State'i oku
         state = getappdata(fig, 'state');
 
-        % Sifirla istegi varsa
         if state.sifirla
             state.sifirla = false;
-            state.calisiyor = false;
-            set(btn_oynat, 'String', '▶ Oynat', 'BackgroundColor', [0.15, 0.55, 0.35]);
-            [senaryo, kontrolcu, ego, gorseller, state] = senaryo_ve_kontrolcu_yukle( ...
+            state.calisiyor = state.sifirla_sonra_oynat;
+            state.sifirla_sonra_oynat = false;
+            sim_birikim = 0.0;
+            son_cizim_tic = tic;
+            if state.calisiyor
+                set(btn_oynat, 'String', '▶ Oynuyor', 'BackgroundColor', [0.10, 0.70, 0.30]);
+            else
+                set(btn_oynat, 'String', '▶ Oynat', 'BackgroundColor', [0.15, 0.55, 0.35]);
+            end
+            [senaryo, sim_list, ego_list, gorseller, state] = senaryo_ve_kontrolcu_yukle( ...
                 state.senaryo_kodu, state.kontrolcu_kodu, gorseller, state);
             setappdata(fig, 'state', state);
+            setappdata(fig, 'gorseller', gorseller);
+            setappdata(fig, 'senaryo', senaryo);
+            setappdata(fig, 'ego_list', ego_list);
             drawnow;
             continue;
         end
 
-        % Oynatiliyor veya tek adim tetiklenmis ise
         if state.calisiyor || state.tek_adim
-            t_step_start = tic;
-
-            if state.tek_adim
+            t_frame_start = tic;
+            tek = state.tek_adim;
+            if tek
                 state.tek_adim = false;
                 setappdata(fig, 'state', state);
             end
 
             k = state.adim;
-            t = (k - 1) * state.dt;
-
             if k <= state.toplam_adim
-                % 1. Ortak Otonom Karar & Dinamik Waypoint Ureteci
-                [referans_yol_guncel, hedef_hiz_guncel, karar_bilgi] = ...
-                    state.karar_planlayici.karar_ve_waypoint_uret( ...
-                        state.arac, senaryo.referans_yol, senaryo.hedef_hiz, senaryo.engeller, state.surr_vehicles);
-
-                % 2. Yanal & Boylamasina Kontrol Adimi
-                if strcmpi(state.kontrolcu_kodu, 'mpc')
-                    [delta, bilgi] = kontrolcu.kontrol_hesapla(state.arac.struct_al(), referans_yol_guncel, hedef_hiz_guncel);
-                    % Boylamasina Guvenlik ve Hiz Kontrolcusu (CBF-CLF-QP)
-                    engeller = [];
-                    if isfield(senaryo, 'engeller'); engeller = senaryo.engeller; end
-                    [a_boy, cbf_info] = state.boylamasina_cbf.kontrol_hesapla(state.arac.struct_al(), hedef_hiz_guncel, engeller, state.surr_vehicles);
-                    bilgi.a_opt = a_boy;
-                    bilgi.cbf_info = cbf_info;
+                % Gercek zamanli hiz koruma: cizim gecikirse kasmamak icin 1..4 adim birden ilerle
+                if tek || isfinite(maksimum_adim)
+                    adim_adedi = 1;
+                elseif state.hiz_carpani >= 500.0
+                    adim_adedi = min(6, state.toplam_adim - k + 1);
                 else
-                    [delta, bilgi] = kontrolcu.kontrol_hesapla(state.arac.struct_al(), referans_yol_guncel, hedef_hiz_guncel, state.surr_vehicles);
-                    if isfield(bilgi, 'a_opt')
-                        a_boy = bilgi.a_opt;
-                    else
-                        hiz_hatasi_tmp = hedef_hiz_guncel - state.arac.vx;
-                        a_boy = max(min(1.0 * hiz_hatasi_tmp, senaryo.arac.A_L), -senaryo.arac.A_L);
+                    gecen = toc(son_cizim_tic);
+                    son_cizim_tic = tic;
+                    sim_birikim = sim_birikim + min(gecen, 0.25) * state.hiz_carpani;
+                    adim_adedi = max(1, min(4, floor(sim_birikim / state.dt)));
+                    if sim_birikim >= state.dt
+                        sim_birikim = sim_birikim - adim_adedi * state.dt;
                     end
+                    adim_adedi = min(adim_adedi, state.toplam_adim - k + 1);
                 end
 
-                % 3. Boylamasina Hiz Hatasi & Risk Puani
-                hiz_hatasi = hedef_hiz_guncel - state.arac.vx;
-                r_lane = abs(bilgi.yanal_hata) / (senaryo.arac.LANE_WIDTH / 2);
-                r_slip = abs(state.arac.ay) / (0.85 * 9.81);
-                ttc_min = 10.0;
-                tum_eng = [];
-                if isfield(senaryo, 'engeller') && ~isempty(senaryo.engeller); tum_eng = senaryo.engeller; end
-                if ~isempty(state.surr_vehicles); tum_eng = [tum_eng, state.surr_vehicles]; end
-                if ~isempty(tum_eng)
-                    for e_i = 1:length(tum_eng)
-                        d_x = tum_eng(e_i).x - state.arac.x;
-                        v_rel = state.arac.vx - tum_eng(e_i).v;
-                        if d_x > 0 && abs(tum_eng(e_i).y - state.arac.y) < senaryo.arac.LANE_WIDTH/1.5 && v_rel > 0.1
-                            ttc_val = d_x / v_rel;
-                            if ttc_val < ttc_min; ttc_min = ttc_val; end
-                        end
+                n_ctrl = numel(sim_list);
+                adim_list = cell(1, n_ctrl);
+                ego_list  = cell(1, n_ctrl);
+                for rep = 1:adim_adedi
+                    k_cur = k + rep - 1;
+                    for c_i = 1:n_ctrl
+                        adim_list{c_i} = sim_list{c_i}.ilerlet(k_cur);
                     end
+                    if k_cur >= maksimum_adim; break; end
                 end
-                r_ttc = max(0, 1.0 - (ttc_min / 4.0));
-                risk_puani = 100 * (0.40 * min(r_lane, 1.0) + 0.35 * min(r_slip, 1.0) + 0.25 * r_ttc);
-
-                % 4. Ortak Arac Modeli Uzerinden Adim Ilerletme (Plant Simulation)
-                [ay_anlik, dvx, dvy, dr] = state.arac.adim_ilerlet(delta, a_boy, state.dt, bilgi.yanal_hata, hiz_hatasi, risk_puani, k);
-                ego = state.arac.struct_al();
-
-                % 5. Cevre Araclarin Hareketi (Dinamik ve Dogru Kinematik)
-                if ~isempty(state.surr_vehicles)
-                    for sv_i = 1:length(state.surr_vehicles)
-                        psi_sv = 0.0;
-                        if isfield(state.surr_vehicles(sv_i), 'psi'); psi_sv = state.surr_vehicles(sv_i).psi; end
-                        state.surr_vehicles(sv_i).x = state.surr_vehicles(sv_i).x + state.surr_vehicles(sv_i).v * cos(psi_sv) * state.dt;
-                        state.surr_vehicles(sv_i).y = state.surr_vehicles(sv_i).y + state.surr_vehicles(sv_i).v * sin(psi_sv) * state.dt;
-                    end
+                k_son = min(k + adim_adedi - 1, maksimum_adim);
+                t_son = (k_son - 1) * state.dt;
+                for c_i = 1:n_ctrl
+                    ego_list{c_i} = sim_list{c_i}.arac.struct_al();
                 end
 
-                % 6. Optimize Grafik Guncelleme
-                gorseller = arayuz_grafik_guncelle(gorseller, ego, k, t, delta, bilgi.yanal_hata, ...
-                    hiz_hatasi, risk_puani, state.surr_vehicles, senaryo, karar_bilgi);
+                ana_idx = birincil_indeks_bul(state.gorunur);
+                state.arac          = sim_list{ana_idx}.arac;
+                state.surr_vehicles = sim_list{ana_idx}.trafik;
+                state.carpilanlar   = sim_list{ana_idx}.carpilanlar;
 
-                % Adimi arttir
-                state.adim = k + 1;
+                if sim_list{ana_idx}.sollama
+                    sollama_yolu_ciz(gorseller.yol_tutucu, sim_list{ana_idx}.referans_yolu(1:k_son, :));
+                end
+
+                gorseller = arayuz_grafik_guncelle( ...
+                    gorseller, ego_list, adim_list, sim_list, k_son, t_son, senaryo, state);
+
+                state.adim = k_son + 1;
                 setappdata(fig, 'state', state);
+                setappdata(fig, 'gorseller', gorseller);
+                setappdata(fig, 'ego_list', ego_list);
 
-                if k >= maksimum_adim
+                drawnow limitrate;
+
+                if k_son >= maksimum_adim
                     break;
                 end
 
-                % 6. Hassas Oynatma Hizi Zamanlamasi (Clock Compensation)
-                t_elapsed = toc(t_step_start);
-                if state.hiz_carpani < 500.0 % MAX degilse
-                    target_dt = state.dt / state.hiz_carpani;
-                    if target_dt > t_elapsed
+                t_elapsed = toc(t_frame_start);
+                if ~tek && state.hiz_carpani < 500.0
+                    target_dt = (adim_adedi * state.dt) / state.hiz_carpani;
+                    if target_dt > t_elapsed + 0.005
                         pause(target_dt - t_elapsed);
-                    else
-                        drawnow limitrate;
                     end
-                else
-                    if mod(k, 3) == 0; drawnow limitrate; end
                 end
             else
-                % Parkur sonuna ulasildi
                 state.calisiyor = false;
                 set(btn_oynat, 'String', '▶ Tekrar', 'BackgroundColor', [0.20, 0.50, 0.70]);
                 setappdata(fig, 'state', state);
                 drawnow;
             end
         else
-            % Duraklatilmis durum: CPU tuketimini sifira indiren uyku
+            son_cizim_tic = tic;
+            sim_birikim   = 0.0;
             pause(0.04);
         end
     end
@@ -457,9 +469,8 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
     function oynat_cb(~, ~)
         st = getappdata(fig, 'state');
         if st.adim > st.toplam_adim
-            % Parkur bitmisse bastan baslat
             st.sifirla = true;
-            st.calisiyor = true;
+            st.sifirla_sonra_oynat = true;
         else
             st.calisiyor = true;
         end
@@ -524,7 +535,7 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
     function senaryo_degisti_cb(src, ~)
         val = get(src, 'Value');
         st = getappdata(fig, 'state');
-        st.senaryo_kodu = sprintf('senaryo%d', val);
+        st.senaryo_kodu = senaryo_kodlari{val};
         st.sifirla = true;
         setappdata(fig, 'state', st);
     end
@@ -532,122 +543,245 @@ function varargout = mkm_arayuz_kokpit(varsayilan_senaryo, varsayilan_kontrolcu,
     function kontrolcu_degisti_cb(src, ~)
         val = get(src, 'Value');
         st = getappdata(fig, 'state');
-        switch val
-            case 1
-                st.kontrolcu_kodu = 'mpc';
-                st.sifirla = true;
-                setappdata(fig, 'state', st);
-            case 2
-                st.kontrolcu_kodu = 'cbf';
-                st.sifirla = true;
-                setappdata(fig, 'state', st);
-            otherwise
-                errordlg('Seçilen kontrolcü (LQR, NDI, SMC) gelecek fazlar için ayrılmıştır. Lütfen çalışan MPC veya CBF kontrolcüsünü seçiniz.', ...
-                         'Kontrolcü Henüz Hazır Değil');
-                if strcmpi(st.kontrolcu_kodu, 'cbf')
-                    set(src, 'Value', 2);
-                else
-                    set(src, 'Value', 1);
+        yeni_kod = kontrolcu_kodlari{val};
+        st.kontrolcu_kodu = yeni_kod;
+        if ~strcmpi(yeni_kod, 'hepsi')
+            st.son_tekli_kontrolcu = yeni_kod;
+        end
+        set(btn_hayalet, 'Value', double(strcmpi(yeni_kod, 'hepsi')));
+        hayalet_buton_stili_guncelle(btn_hayalet);
+        st.sifirla = true;
+        setappdata(fig, 'state', st);
+    end
+
+    function hayalet_mod_cb(src, ~)
+        st = getappdata(fig, 'state');
+        aktif = logical(get(src, 'Value'));
+        if aktif
+            st.kontrolcu_kodu = 'hepsi';
+        else
+            st.kontrolcu_kodu = st.son_tekli_kontrolcu;
+        end
+        idx_p = find(strcmpi(st.kontrolcu_kodu, kontrolcu_kodlari), 1);
+        if ~isempty(idx_p); set(popup_kontrolcu, 'Value', idx_p); end
+        hayalet_buton_stili_guncelle(src);
+        st.sifirla = true;
+        setappdata(fig, 'state', st);
+    end
+
+    function legend_tikla_cb(~, event)
+        % Herhangi bir plot legend'ina tiklaninca ilgili kontrolcuyu tum eksenlerde ac/kapat
+        st   = getappdata(fig, 'state');
+        grs  = getappdata(fig, 'gorseller');
+        sen  = getappdata(fig, 'senaryo');
+        egos = getappdata(fig, 'ego_list');
+
+        peer = event.Peer;
+        if isempty(peer) || ~isgraphics(peer); return; end
+        ud = get(peer, 'UserData');
+
+        if ischar(ud) && strcmp(ud, 'hedef_rota')
+            if strcmp(get(peer, 'Visible'), 'on'); vis = 'off'; else; vis = 'on'; end
+            if isfield(grs.yol_tutucu, 'h_3d_ref') && isgraphics(grs.yol_tutucu.h_3d_ref)
+                set(grs.yol_tutucu.h_3d_ref, 'Visible', vis);
+            end
+            if isfield(grs.yol_tutucu, 'h_2d_ref') && isgraphics(grs.yol_tutucu.h_2d_ref)
+                set(grs.yol_tutucu.h_2d_ref, 'Visible', vis);
+            end
+            return;
+        end
+
+        if isnumeric(ud) && isscalar(ud) && ud >= 1 && ud <= numel(st.gorunur)
+            st.gorunur(ud) = ~st.gorunur(ud);
+            kontrolcu_gorunurluk_uygula(grs, ud, st.gorunur(ud));
+            k_guncel = max(1, min(st.adim - 1, st.toplam_adim));
+            if st.gorunur(ud) && ~isempty(egos) && numel(egos) >= ud
+                eg = egos{ud};
+                st_c = kontrolcu_stili_al(st.aktif_kodlar{ud});
+                etiket = st_c.ad;
+                if numel(egos) == 1; etiket = sprintf('Ego (%s)', st_c.ad); end
+                grs.yardimci.arac_guncelle(grs.ego_modelleri(ud), eg.x, eg.y, eg.psi, eg.delta, 0.15, etiket);
+                set(grs.h_2d_ok(ud), 'XData', [eg.x, eg.x + 4.2*cos(eg.psi)], 'YData', [eg.y, eg.y + 4.2*sin(eg.psi)]);
+                if k_guncel > 1 && isfield(eg, 'hist_x') && numel(eg.hist_x) >= k_guncel
+                    idx_g = 1:k_guncel;
+                    set(grs.h_3d_iz(ud), 'XData', eg.hist_x(idx_g), 'YData', eg.hist_y(idx_g), 'ZData', zeros(k_guncel,1) + 0.04 + 0.015*(ud-1));
+                    set(grs.h_2d_iz(ud), 'XData', eg.hist_x(idx_g), 'YData', eg.hist_y(idx_g));
+                    set(grs.h_tel_steer(ud), 'XData', eg.hist_t(idx_g), 'YData', eg.hist_delta(idx_g)*180/pi);
+                    set(grs.h_tel_hata(ud),  'XData', eg.hist_t(idx_g), 'YData', eg.hist_ey(idx_g));
+                    set(grs.h_tel_risk(ud),  'XData', eg.hist_t(idx_g), 'YData', eg.hist_risk(idx_g));
                 end
+            end
+            grs = telemetri_ylim_guncelle(grs, egos, k_guncel, sen, st.gorunur);
+            setappdata(fig, 'state', st);
+            setappdata(fig, 'gorseller', grs);
+            drawnow limitrate;
+        end
+    end
+
+    function video_kaydet_cb(src, ~)
+        st = getappdata(fig, 'state');
+        st.calisiyor = false;
+        setappdata(fig, 'state', st);
+        set(src, 'Enable', 'off', 'String', 'Kaydediyor...');
+        set(card_zaman, 'String', 'VIDEO KAYDEDİLİYOR... (Lütfen bekleyin)');
+        drawnow;
+        try
+            dosya = kokpit_video_kaydet(st.senaryo_kodu, st.kontrolcu_kodu, '', ...
+                struct('gorunur', st.gorunur, 'adim_atla', 2));
+            set(card_zaman, 'String', sprintf('VIDEO HAZIR: %s', dosya));
+        catch ME
+            warning('Video kayit hatasi: %s', ME.message);
+            set(card_zaman, 'String', 'VIDEO HATASI (Komut penceresine bakin)');
+        end
+        if isgraphics(src)
+            set(src, 'Enable', 'on', 'String', '🎬 Video');
         end
     end
 
     function pencere_kapat_cb(src, ~)
-        st = getappdata(src, 'state');
-        if ~isempty(st); st.kapatildi = true; setappdata(src, 'state', st); end
+        st = getappdata(fig, 'state');
+        if ~isempty(st); st.kapatildi = true; setappdata(fig, 'state', st); end
         delete(src);
     end
 end
 
-% =============================================================================
-% YARDIMCI FONKSIYON: SENARYO VE KONTROLCU ILKLENDIRME
-% =============================================================================
-function [senaryo, kontrolcu, ego, gorseller, state] = senaryo_ve_kontrolcu_yukle(s_ad, k_ad, gorseller, state)
-    % Senaryo nesnesini al
-    senaryo = feval(s_ad);
-    state.senaryo_kodu = s_ad;
-    state.kontrolcu_kodu = k_ad;
-    state.surr_vehicles = senaryo.cevre_araclar;
-    state.toplam_adim = floor(senaryo.simulasyon_suresi / state.dt);
-    state.adim = 1;
-
-    % Ortak Arac Modelini Olustur
-    arac = AracModel(senaryo.arac);
-    arac.durum_ayarla(senaryo.ego_baslangic(1), senaryo.ego_baslangic(2), ...
-                      senaryo.ego_baslangic(3), senaryo.ego_baslangic(4));
-    arac.gecmis_temizle(state.toplam_adim);
-    state.arac = arac;
-
-    % Ortak Otonom Karar ve Waypoint Planlayicisini Olustur
-    state.karar_planlayici = OtonomKararPlanlayici();
-
-    ego = arac.struct_al();
-
-    % Kontrolcuyu olustur
-    if strcmpi(k_ad, 'mpc')
-        mpc_ayarlar.arac_kutlesi          = senaryo.arac.M;
-        mpc_ayarlar.eylemsizlik_momenti_z = senaryo.arac.IZ;
-        mpc_ayarlar.on_dingil_mesafesi    = senaryo.arac.LF;
-        mpc_ayarlar.arka_dingil_mesafesi  = senaryo.arac.LR;
-        mpc_ayarlar.on_lastik_rijitligi   = senaryo.arac.CAF;
-        mpc_ayarlar.arka_lastik_rijitligi = senaryo.arac.CAR;
-        mpc_ayarlar.ornekleme_zamani      = state.dt;
-        mpc_ayarlar.tahmin_ufku           = 15;
-        mpc_ayarlar.kontrol_ufku          = 5;
-        mpc_ayarlar.durum_agirlik_matrisi_Q = diag([3.5, 0.3, 10.0, 0.8]);
-        mpc_ayarlar.kontrol_agirlik_matrisi_R = 2.0;
-        mpc_ayarlar.kontrol_degisim_agirlik_matrisi_R_delta = 150.0;
-        mpc_ayarlar.yumusatma_katsayisi   = 0.80;
-        mpc_ayarlar.maks_direksiyon_acisi = senaryo.arac.maks_direksiyon_acisi;
-        mpc_ayarlar.min_direksiyon_acisi  = senaryo.arac.min_direksiyon_acisi;
-        mpc_ayarlar.maks_direksiyon_hizi  = senaryo.arac.maks_direksiyon_hizi;
-        kontrolcu = YanalMPC(mpc_ayarlar);
-        state.boylamasina_cbf = BoylamasinaCBF(senaryo.arac);
+function hayalet_buton_stili_guncelle(btn)
+    if get(btn, 'Value') == 1
+        set(btn, 'BackgroundColor', [0.52, 0.24, 0.72], 'String', '4 Kontrolcü ✓');
     else
-        cbf_ayarlar.LF = senaryo.arac.LF;
-        cbf_ayarlar.LR = senaryo.arac.LR;
-        cbf_ayarlar.L_FC = senaryo.arac.L_FC;
-        cbf_ayarlar.L_RC = senaryo.arac.L_RC;
-        cbf_ayarlar.W_LC = senaryo.arac.W_LC;
-        cbf_ayarlar.W_RC = senaryo.arac.W_RC;
-        cbf_ayarlar.M = senaryo.arac.M;
-        cbf_ayarlar.IZ = senaryo.arac.IZ;
-        cbf_ayarlar.CAF = senaryo.arac.CAF;
-        cbf_ayarlar.CAR = senaryo.arac.CAR;
-        cbf_ayarlar.LANE_WIDTH = senaryo.arac.LANE_WIDTH;
-        kontrolcu = YanalCBF(cbf_ayarlar);
-        state.boylamasina_cbf = [];
+        set(btn, 'BackgroundColor', [0.22, 0.27, 0.36], 'String', '4 Kontrolcü');
+    end
+end
+
+function idx = birincil_indeks_bul(gorunur)
+    idx = find(gorunur, 1, 'first');
+    if isempty(idx); idx = 1; end
+end
+
+function stil = kontrolcu_stili_al(kod)
+    switch lower(kod)
+        case 'mpc'; stil = struct('renk', [0.95, 0.42, 0.12], 'ls', '-',  'ad', 'MPC');
+        case 'ndi'; stil = struct('renk', [0.42, 0.85, 0.24], 'ls', '-.', 'ad', 'NDI');
+        case 'lqr'; stil = struct('renk', [0.18, 0.62, 1.00], 'ls', '-',  'ad', 'LQR');
+        case 'smc'; stil = struct('renk', [0.92, 0.26, 0.62], 'ls', '--', 'ad', 'SMC');
+        case 'cbf'; stil = struct('renk', [0.72, 0.45, 0.98], 'ls', ':',  'ad', 'CBF');
+        otherwise;  stil = struct('renk', [0.90, 0.20, 0.20], 'ls', '-',  'ad', upper(kod));
+    end
+end
+
+function kontrolcu_gorunurluk_uygula(gorseller, c_i, gorunur)
+    if gorunur; vis = 'on'; else; vis = 'off'; end
+    gorseller.yardimci.arac_gorunurluk(gorseller.ego_modelleri(c_i), vis);
+    set(gorseller.h_3d_iz(c_i),     'Visible', vis);
+    set(gorseller.h_2d_iz(c_i),     'Visible', vis);
+    set(gorseller.h_2d_ok(c_i),     'Visible', vis);
+    set(gorseller.h_tel_steer(c_i), 'Visible', vis);
+    set(gorseller.h_tel_hata(c_i),  'Visible', vis);
+    set(gorseller.h_tel_risk(c_i),  'Visible', vis);
+end
+
+% =============================================================================
+% YARDIMCI FONKSIYON: SENARYO VE KONTROLCU(LER) ILKLENDIRME
+% =============================================================================
+function [senaryo, sim_list, ego_list, gorseller, state] = senaryo_ve_kontrolcu_yukle(s_ad, k_ad, gorseller, state)
+    senaryo = feval(s_ad);
+    state.senaryo_kodu   = s_ad;
+    state.kontrolcu_kodu = k_ad;
+    state.carpilanlar    = {};
+    state.adim           = 1;
+
+    if strcmpi(k_ad, 'hepsi')
+        kodlar = {'mpc', 'ndi', 'lqr', 'smc'};
+    else
+        kodlar = {lower(k_ad)};
+    end
+    n_ctrl = numel(kodlar);
+    state.aktif_kodlar = kodlar;
+    state.gorunur      = true(1, n_ctrl);
+
+    sim_list = cell(1, n_ctrl);
+    ego_list = cell(1, n_ctrl);
+    for c_i = 1:n_ctrl
+        sim_list{c_i} = SurusSimulasyonu(senaryo, kodlar{c_i});
+        ego_list{c_i} = sim_list{c_i}.arac.struct_al();
     end
 
-    % Eksenleri temizle ve statik grafikleri tek seferde olustur
-    gorseller = arayuz_grafik_olustur(gorseller, senaryo, ego, k_ad);
+    state.dt            = sim_list{1}.dt;
+    state.toplam_adim   = sim_list{1}.adim_sayisi;
+    state.arac          = sim_list{1}.arac;
+    state.surr_vehicles = sim_list{1}.trafik;
+
+    gorseller = arayuz_grafik_olustur(gorseller, senaryo, ego_list, kodlar);
+    arayuz_grafik_guncelle(gorseller, ego_list, [], sim_list, 1, 0.0, senaryo, state);
 end
 
 % =============================================================================
 % YARDIMCI FONKSIYON: GRAFIK SAHNELERININ ILK KURULUMU
 % =============================================================================
-function gorseller = arayuz_grafik_olustur(gorseller, senaryo, ego, k_ad)
-    cla(gorseller.ax_3d);
-    cla(gorseller.ax_2d);
-    cla(gorseller.ax_tel_delta);
-    cla(gorseller.ax_tel_hata);
-    cla(gorseller.ax_tel_risk);
+function gorseller = arayuz_grafik_olustur(gorseller, senaryo, ego_list, kodlar)
+    % Onceki legend ve nesneleri temizle
+    legend(gorseller.ax_3d, 'off');
+    legend(gorseller.ax_2d, 'off');
+    legend(gorseller.ax_tel_delta, 'off');
+    legend(gorseller.ax_tel_hata, 'off');
+    legend(gorseller.ax_tel_risk, 'off');
+
+    delete(allchild(gorseller.ax_3d));
+    delete(allchild(gorseller.ax_2d));
+    delete(allchild(gorseller.ax_tel_delta));
+    delete(allchild(gorseller.ax_tel_hata));
+    delete(allchild(gorseller.ax_tel_risk));
 
     yardimci = arac_gorsel_yardimcisi();
     gorseller.yardimci = yardimci;
 
+    n_ctrl = numel(kodlar);
+    hayalet_mod = n_ctrl > 1;
+    alpha_ego = 0.94;
+    if hayalet_mod; alpha_ego = 0.42; end
+
     % 1. Yol ve Serit Cizgilerini Ciz (3D & 2D)
     gorseller.yol_tutucu = yardimci.yol_ciz(gorseller.ax_3d, gorseller.ax_2d, senaryo);
+    set(gorseller.yol_tutucu.h_3d_ref, 'UserData', 'hedef_rota');
+    set(gorseller.yol_tutucu.h_2d_ref, 'UserData', 'hedef_rota');
 
-    % 2. 3D ve 2D Ego Yörünge Izi
-    gorseller.h_3d_iz = plot3(gorseller.ax_3d, NaN, NaN, NaN, 'r-', 'LineWidth', 2.2, 'DisplayName', 'Ego Yörünge');
-    gorseller.h_2d_iz = plot(gorseller.ax_2d, NaN, NaN, 'r-', 'LineWidth', 1.8, 'DisplayName', 'Ego Yörünge');
-    gorseller.h_2d_ok = plot(gorseller.ax_2d, [NaN, NaN], [NaN, NaN], 'y-', 'LineWidth', 2.0, 'HandleVisibility', 'off');
+    % 2. Ego Arac Modelleri & Yorunge Izleri (Tekli veya 4 Hayalet)
+    gorseller.h_3d_iz = gobjects(1, n_ctrl);
+    gorseller.h_2d_iz = gobjects(1, n_ctrl);
+    gorseller.h_2d_ok = gobjects(1, n_ctrl);
+    etiket_ofsetleri  = [1.9, -1.9, 3.1, -3.1];
 
-    % 3. 3D & 2D Ego Arac Modeli
-    gorseller.ego_model = yardimci.arac_olustur(gorseller.ax_3d, gorseller.ax_2d, [0.88, 0.12, 0.15], 'Ego Araç', true);
+    ego_modelleri = [];
+    for c_i = 1:n_ctrl
+        st = kontrolcu_stili_al(kodlar{c_i});
+        gorseller.h_3d_iz(c_i) = plot3(gorseller.ax_3d, NaN, NaN, NaN, ...
+            'Color', st.renk, 'LineStyle', st.ls, 'LineWidth', 2.2, ...
+            'DisplayName', st.ad, 'UserData', c_i);
+        gorseller.h_2d_iz(c_i) = plot(gorseller.ax_2d, NaN, NaN, ...
+            'Color', st.renk, 'LineStyle', st.ls, 'LineWidth', 1.9, ...
+            'DisplayName', st.ad, 'UserData', c_i);
+        gorseller.h_2d_ok(c_i) = plot(gorseller.ax_2d, [NaN, NaN], [NaN, NaN], ...
+            'Color', st.renk, 'LineWidth', 1.8, 'HandleVisibility', 'off');
 
-    % 4. 3D & 2D Statik Engeller
+        etiket = st.ad;
+        if ~hayalet_mod; etiket = sprintf('Ego (%s)', st.ad); end
+        m_ego = yardimci.arac_olustur(gorseller.ax_3d, gorseller.ax_2d, st.renk, etiket, true, alpha_ego);
+        if hayalet_mod
+            m_ego.txt_y_offset = etiket_ofsetleri(mod(c_i - 1, numel(etiket_ofsetleri)) + 1);
+            set(m_ego.h_2d_txt, 'Color', st.renk, 'FontSize', 7.5);
+        else
+            m_ego.txt_y_offset = 2.0;
+        end
+        if isempty(ego_modelleri)
+            ego_modelleri = m_ego;
+        else
+            ego_modelleri(c_i) = m_ego; %#ok<AGROW>
+        end
+    end
+    gorseller.ego_modelleri = ego_modelleri;
+    gorseller.ego_model     = ego_modelleri(1);
+
+    % 3. 3D & 2D Statik Engeller
     gorseller.h_engeller = [];
     if isfield(senaryo, 'engeller') && ~isempty(senaryo.engeller)
         for i = 1:length(senaryo.engeller)
@@ -655,133 +789,240 @@ function gorseller = arayuz_grafik_olustur(gorseller, senaryo, ego, k_ad)
         end
     end
 
-    % 5. 3D & 2D Cevre Trafik Araclari
+    % 4. 3D & 2D Cevre Trafik Araclari (Tam opak -> en hizli GPU yolu)
     gorseller.h_cevre_arac = [];
     if isfield(senaryo, 'cevre_araclar') && ~isempty(senaryo.cevre_araclar)
-        renkler = {[0.12, 0.45, 0.85], [0.82, 0.85, 0.90], [0.85, 0.42, 0.12], ...
-                   [0.25, 0.28, 0.32], [0.15, 0.65, 0.35], [0.92, 0.72, 0.10]};
+        renkler = {[0.25, 0.50, 0.78], [0.76, 0.80, 0.85], [0.72, 0.48, 0.25], ...
+                   [0.36, 0.40, 0.46], [0.28, 0.58, 0.46], [0.80, 0.68, 0.22]};
         for i = 1:length(senaryo.cevre_araclar)
-            c_idx = mod(i-1, length(renkler)) + 1;
+            c_idx = mod(i - 1, length(renkler)) + 1;
             sv = senaryo.cevre_araclar(i);
             ad = sprintf('Trafik %d', i);
             if isfield(sv, 'ad') && ~isempty(sv.ad); ad = sv.ad; end
-            m_sv = yardimci.arac_olustur(gorseller.ax_3d, gorseller.ax_2d, renkler{c_idx}, ad, false);
+            m_sv = yardimci.arac_olustur(gorseller.ax_3d, gorseller.ax_2d, renkler{c_idx}, ad, false, 1.0);
             psi_sv = 0.0;
             if isfield(sv, 'psi'); psi_sv = sv.psi; end
             yardimci.arac_guncelle(m_sv, sv.x, sv.y, psi_sv, 0.0, 0.15, sprintf('[%d] %.0f km/h', i, sv.v * 3.6));
-            gorseller.h_cevre_arac = [gorseller.h_cevre_arac; m_sv];
+            if isempty(gorseller.h_cevre_arac)
+                gorseller.h_cevre_arac = m_sv;
+            else
+                gorseller.h_cevre_arac(i) = m_sv; %#ok<AGROW>
+            end
         end
     end
 
-    % 6. Telemetri Limit Cizgileri
+    % 5. Telemetri Limit Cizgileri ve Kontrolcu Egrileri
     t_son = senaryo.simulasyon_suresi;
     max_d_deg = senaryo.arac.maks_direksiyon_acisi * 180 / pi;
 
-    yline(gorseller.ax_tel_delta, max_d_deg, 'r--', 'LineWidth', 1.1);
-    yline(gorseller.ax_tel_delta, -max_d_deg, 'r--', 'LineWidth', 1.1);
-    yline(gorseller.ax_tel_delta, 0, 'k:', 'LineWidth', 0.8);
-    gorseller.h_tel_steer = plot(gorseller.ax_tel_delta, NaN, NaN, 'y-', 'LineWidth', 1.6);
+    yline(gorseller.ax_tel_delta,  max_d_deg, 'r--', 'LineWidth', 1.0, 'HandleVisibility', 'off');
+    yline(gorseller.ax_tel_delta, -max_d_deg, 'r--', 'LineWidth', 1.0, 'HandleVisibility', 'off');
+    yline(gorseller.ax_tel_delta,  0,         ':',   'Color', [0.5, 0.55, 0.6], 'LineWidth', 0.8, 'HandleVisibility', 'off');
     xlim(gorseller.ax_tel_delta, [0, t_son]);
-    ylim(gorseller.ax_tel_delta, [-max_d_deg * 1.15, max_d_deg * 1.15]);
+    ylim(gorseller.ax_tel_delta, [-2.5, 2.5]);
+    gorseller.son_ylim_d = 2.5;
+    title(gorseller.ax_tel_delta, sprintf('Direksiyon Açısı (\\delta) | Limit: \\pm%.0f\\circ', max_d_deg), ...
+          'Color', 'w', 'FontSize', 9);
 
-    yline(gorseller.ax_tel_hata, 0, 'k:', 'LineWidth', 0.8);
-    gorseller.h_tel_hata = plot(gorseller.ax_tel_hata, NaN, NaN, 'm-', 'LineWidth', 1.6);
+    yline(gorseller.ax_tel_hata, 0, ':', 'Color', [0.5, 0.55, 0.6], 'LineWidth', 0.8, 'HandleVisibility', 'off');
     xlim(gorseller.ax_tel_hata, [0, t_son]);
+    ylim(gorseller.ax_tel_hata, [-0.25, 0.25]);
+    gorseller.son_ylim_e = 0.25;
 
-    yline(gorseller.ax_tel_risk, 25, 'g--', 'LineWidth', 1.1);
-    yline(gorseller.ax_tel_risk, 60, 'r--', 'LineWidth', 1.1);
-    gorseller.h_tel_risk = plot(gorseller.ax_tel_risk, NaN, NaN, 'Color', [0.95, 0.35, 0.1], 'LineWidth', 1.6);
+    yline(gorseller.ax_tel_risk, 25, 'g--', 'LineWidth', 1.0, 'HandleVisibility', 'off');
+    yline(gorseller.ax_tel_risk, 60, 'r--', 'LineWidth', 1.0, 'HandleVisibility', 'off');
     xlim(gorseller.ax_tel_risk, [0, t_son]);
-    ylim(gorseller.ax_tel_risk, [0, 100]);
+    ylim(gorseller.ax_tel_risk, [0, 30]);
+    gorseller.son_ylim_r = 30;
 
-    % Ilk kareyi ciz
-    arayuz_grafik_guncelle(gorseller, ego, 1, 0.0, 0.0, 0.0, 0.0, 0.0, senaryo.cevre_araclar, senaryo);
+    gorseller.h_tel_steer = gobjects(1, n_ctrl);
+    gorseller.h_tel_hata  = gobjects(1, n_ctrl);
+    gorseller.h_tel_risk  = gobjects(1, n_ctrl);
+
+    for c_i = 1:n_ctrl
+        st = kontrolcu_stili_al(kodlar{c_i});
+        gorseller.h_tel_steer(c_i) = plot(gorseller.ax_tel_delta, NaN, NaN, ...
+            'Color', st.renk, 'LineStyle', st.ls, 'LineWidth', 1.7, ...
+            'DisplayName', st.ad, 'UserData', c_i);
+        gorseller.h_tel_hata(c_i) = plot(gorseller.ax_tel_hata, NaN, NaN, ...
+            'Color', st.renk, 'LineStyle', st.ls, 'LineWidth', 1.7, ...
+            'DisplayName', st.ad, 'UserData', c_i);
+        gorseller.h_tel_risk(c_i) = plot(gorseller.ax_tel_risk, NaN, NaN, ...
+            'Color', st.renk, 'LineStyle', st.ls, 'LineWidth', 1.7, ...
+            'DisplayName', st.ad, 'UserData', c_i);
+    end
+
+    % 6. Interaktif Senkronize Legend'lar (Tiklayinca tum eksenlerde ac/kapat)
+    gorseller.lgd_3d    = legend_kur(gorseller.ax_3d,        gorseller.legend_cb, 'north',     'horizontal');
+    gorseller.lgd_2d    = legend_kur(gorseller.ax_2d,        gorseller.legend_cb, 'north',     'horizontal');
+    gorseller.lgd_delta = legend_kur(gorseller.ax_tel_delta, gorseller.legend_cb, 'northeast', 'horizontal');
+    gorseller.lgd_hata  = legend_kur(gorseller.ax_tel_hata,  gorseller.legend_cb, 'northeast', 'horizontal');
+    gorseller.lgd_risk  = legend_kur(gorseller.ax_tel_risk,  gorseller.legend_cb, 'northeast', 'horizontal');
+end
+
+function lgd = legend_kur(ax, cb, loc, orient)
+    lgd = legend(ax, 'Location', loc, 'Orientation', orient);
+    set(lgd, 'Color', [0.11, 0.14, 0.18], 'TextColor', 'w', ...
+             'EdgeColor', [0.35, 0.42, 0.50], 'FontSize', 8, ...
+             'AutoUpdate', 'off', 'ItemHitFcn', cb);
 end
 
 % =============================================================================
 % YARDIMCI FONKSIYON: HER ADIMDA OPTIMIZE GRAFIK GUNCELLENMESI
 % =============================================================================
-function gorseller = arayuz_grafik_guncelle(gorseller, ego, k, t, delta, ey, ev, risk, surr_vehicles, senaryo, karar_bilgi)
-    x0  = ego.x;
-    y0  = ego.y;
-    psi = ego.psi;
-
+function gorseller = arayuz_grafik_guncelle(gorseller, ego_list, adim_list, sim_list, k, t, senaryo, state)
     yardimci = gorseller.yardimci;
-
-    % 1. Ego Araci Guncelle (3D & 2D)
-    yardimci.arac_guncelle(gorseller.ego_model, x0, y0, psi, delta, 0.15, 'Ego Araç');
-
-    % 2. 2D Yon Oku ve Yörünge Izi
+    n_ctrl   = numel(ego_list);
+    ana_idx  = birincil_indeks_bul(state.gorunur);
+    ego_ana  = ego_list{ana_idx};
     idx_gecmis = 1:k;
-    set(gorseller.h_2d_ok, 'XData', [x0, x0 + 4.0 * cos(psi)], 'YData', [y0, y0 + 4.0 * sin(psi)]);
-    if isfield(ego, 'hist_x') && length(ego.hist_x) >= k
-        set(gorseller.h_3d_iz, 'XData', ego.hist_x(idx_gecmis), 'YData', ego.hist_y(idx_gecmis), 'ZData', zeros(k, 1) + 0.04);
-        set(gorseller.h_2d_iz, 'XData', ego.hist_x(idx_gecmis), 'YData', ego.hist_y(idx_gecmis));
-    end
 
-    % 3. Dinamik 3D Chase Kamera
-    d_cam = 14.5; h_cam = 4.0; d_ahead = 22.0; h_tgt = 0.8;
-    c_pos = [x0 - d_cam * cos(psi), y0 - d_cam * sin(psi), h_cam];
-    c_tgt = [x0 + d_ahead * cos(psi), y0 + d_ahead * sin(psi), h_tgt];
+    % 1. Yalnizca gorunur ego araclarini guncelle (gizli olanlari atla)
+    for c_i = 1:n_ctrl
+        if ~state.gorunur(c_i); continue; end
+        eg = ego_list{c_i};
+        st = kontrolcu_stili_al(state.aktif_kodlar{c_i});
+        etiket = st.ad;
+        if n_ctrl == 1; etiket = sprintf('Ego (%s)', st.ad); end
+        yardimci.arac_guncelle(gorseller.ego_modelleri(c_i), eg.x, eg.y, eg.psi, eg.delta, 0.15, etiket);
 
-    campos(gorseller.ax_3d, c_pos);
-    camtarget(gorseller.ax_3d, c_tgt);
-    camup(gorseller.ax_3d, [0, 0, 1]);
-    camva(gorseller.ax_3d, 42);
-
-    xlim(gorseller.ax_3d, [x0 - 30, x0 + 65]);
-    ylim(gorseller.ax_3d, [y0 - 35, y0 + 35]);
-    zlim(gorseller.ax_3d, [-0.5, 7.0]);
-
-    xlim(gorseller.ax_2d, [x0 - 35, x0 + 75]);
-    ylim(gorseller.ax_2d, [y0 - 28, y0 + 28]);
-
-    % 4. Cevre Trafik Araclarini Guncelle (3D & 2D)
-    if ~isempty(surr_vehicles) && isfield(gorseller, 'h_cevre_arac') && ~isempty(gorseller.h_cevre_arac)
-        for i = 1:min(length(surr_vehicles), length(gorseller.h_cevre_arac))
-            sv = surr_vehicles(i);
-            psi_sv = 0.0;
-            if isfield(sv, 'psi'); psi_sv = sv.psi; end
-            v_sv_kmh = sv.v * 3.6;
-            yardimci.arac_guncelle(gorseller.h_cevre_arac(i), sv.x, sv.y, psi_sv, 0.0, 0.15, sprintf('[%d] %.0f km/h', i, v_sv_kmh));
+        set(gorseller.h_2d_ok(c_i), 'XData', [eg.x, eg.x + 4.2 * cos(eg.psi)], ...
+                                    'YData', [eg.y, eg.y + 4.2 * sin(eg.psi)]);
+        if isfield(eg, 'hist_x') && length(eg.hist_x) >= k && k > 1
+            z_iz = zeros(k, 1) + 0.04 + 0.015 * (c_i - 1);
+            set(gorseller.h_3d_iz(c_i), 'XData', eg.hist_x(idx_gecmis), 'YData', eg.hist_y(idx_gecmis), 'ZData', z_iz);
+            set(gorseller.h_2d_iz(c_i), 'XData', eg.hist_x(idx_gecmis), 'YData', eg.hist_y(idx_gecmis));
         end
     end
 
-    % 5. Telemetri
-    if isfield(ego, 'hist_t') && length(ego.hist_t) >= k
-        t_gecmis = ego.hist_t(idx_gecmis);
-        set(gorseller.h_tel_steer, 'XData', t_gecmis, 'YData', ego.hist_delta(idx_gecmis) * 180 / pi);
-        set(gorseller.h_tel_hata,  'XData', t_gecmis, 'YData', ego.hist_ey(idx_gecmis));
-        set(gorseller.h_tel_risk,  'XData', t_gecmis, 'YData', ego.hist_risk(idx_gecmis));
+    % 2. Dinamik 3D Chase Kamera (Sabit camup/camva/ylim/zlim acilista kurulu)
+    x0  = ego_ana.x;
+    y0  = ego_ana.y;
+    psi = ego_ana.psi;
+
+    d_cam = 16.5; h_cam = 6.5; d_ahead = 34.0; h_tgt = 0.6;
+    campos(gorseller.ax_3d, [x0 - d_cam * cos(psi), y0 - d_cam * sin(psi), h_cam]);
+    camtarget(gorseller.ax_3d, [x0 + d_ahead * cos(psi), y0 + d_ahead * sin(psi), h_tgt]);
+    xlim(gorseller.ax_3d, [x0 - 25, x0 + 135]);
+    xlim(gorseller.ax_2d, [x0 - 18, x0 + 68]);
+
+    % 3. Cevre Trafik Araclarini Guncelle (Yalnizca gorus menzilindekiler)
+    surr_vehicles = sim_list{ana_idx}.trafik;
+    if ~isempty(surr_vehicles) && isfield(gorseller, 'h_cevre_arac') && ~isempty(gorseller.h_cevre_arac)
+        for i = 1:min(length(surr_vehicles), length(gorseller.h_cevre_arac))
+            sv = surr_vehicles(i);
+            if abs(sv.x - x0) > 155; continue; end
+            psi_sv = 0.0;
+            if isfield(sv, 'psi'); psi_sv = sv.psi; end
+            yardimci.arac_guncelle(gorseller.h_cevre_arac(i), sv.x, sv.y, psi_sv, 0.0, 0.15, ...
+                sprintf('[%d] %.0f km/h', i, sv.v * 3.6));
+        end
     end
 
-    % 6. HUD Kartlari
+    % 4. Telemetri Serileri + Yalnizca Degisince Guncellenen Y-Limitleri
+    if k > 1
+        for c_i = 1:n_ctrl
+            if ~state.gorunur(c_i); continue; end
+            eg = ego_list{c_i};
+            if isfield(eg, 'hist_t') && length(eg.hist_t) >= k
+                t_g = eg.hist_t(idx_gecmis);
+                set(gorseller.h_tel_steer(c_i), 'XData', t_g, 'YData', eg.hist_delta(idx_gecmis) * 180 / pi);
+                set(gorseller.h_tel_hata(c_i),  'XData', t_g, 'YData', eg.hist_ey(idx_gecmis));
+                set(gorseller.h_tel_risk(c_i),  'XData', t_g, 'YData', eg.hist_risk(idx_gecmis));
+            end
+        end
+        gorseller = telemetri_ylim_guncelle(gorseller, ego_list, k, senaryo, state.gorunur);
+    end
+
+    % 5. HUD Kartlari
     yuzde = (t / senaryo.simulasyon_suresi) * 100;
     set(gorseller.hud_zaman, 'String', sprintf('SÜRE: %.2f s / %.1f s (%%%.0f)', t, senaryo.simulasyon_suresi, yuzde));
-    set(gorseller.hud_hiz,   'String', sprintf('HIZ: %.1f km/h (Hedef: %.1f)', ego.v * 3.6, senaryo.hedef_hiz * 3.6));
+    set(gorseller.hud_hiz,   'String', sprintf('HIZ: %.1f km/h (Hedef: %.1f)', ego_ana.v * 3.6, senaryo.hedef_hiz * 3.6));
 
-    if isfield(ego, 'hist_ey') && length(ego.hist_ey) >= k
-        ey_max = max(abs(ego.hist_ey(idx_gecmis)));
+    ey_ana = 0.0; risk_ana = 0.0; karar_metni = '';
+    if ~isempty(adim_list) && numel(adim_list) >= ana_idx && ~isempty(adim_list{ana_idx})
+        ey_ana   = adim_list{ana_idx}.ey;
+        risk_ana = ego_ana.hist_risk(k);
+        if isfield(adim_list{ana_idx}, 'karar') && isfield(adim_list{ana_idx}.karar, 'aciklama')
+            karar_metni = sprintf(' | %s', adim_list{ana_idx}.karar.aciklama);
+        end
+    end
+
+    if n_ctrl > 1
+        % Hayalet karsilastirma modunda gorunur kontrolculerin anlik e_y ozeti
+        parcalar = {};
+        for c_i = 1:n_ctrl
+            if state.gorunur(c_i)
+                ey_c = 0.0;
+                if ~isempty(adim_list) && ~isempty(adim_list{c_i}); ey_c = adim_list{c_i}.ey; end
+                st = kontrolcu_stili_al(state.aktif_kodlar{c_i});
+                parcalar{end+1} = sprintf('%s:%.2f', st.ad(1), ey_c); %#ok<AGROW>
+            end
+        end
+        if isempty(parcalar); ozet = 'Tümü Gizli'; else; ozet = strjoin(parcalar, ' '); end
+        set(gorseller.hud_hata,  'String', sprintf('e_y [m]: %s', ozet));
+        st_ana = kontrolcu_stili_al(state.aktif_kodlar{ana_idx});
+        set(gorseller.hud_steer, 'String', sprintf('[%s] δ: %.2f° (Limit ±%.0f°)', ...
+            st_ana.ad, ego_ana.delta * 180 / pi, senaryo.arac.maks_direksiyon_acisi * 180 / pi));
     else
-        ey_max = abs(ey);
+        if isfield(ego_ana, 'hist_ey') && length(ego_ana.hist_ey) >= k
+            ey_max = max(abs(ego_ana.hist_ey(idx_gecmis)));
+        else
+            ey_max = abs(ey_ana);
+        end
+        set(gorseller.hud_hata,  'String', sprintf('YANAL HATA: %.3f m (Maks: %.3f m)', ey_ana, ey_max));
+        set(gorseller.hud_steer, 'String', sprintf('DİREKSİYON: %.2f° (Limit: ±%.0f°)', ...
+            ego_ana.delta * 180 / pi, senaryo.arac.maks_direksiyon_acisi * 180 / pi));
     end
-    set(gorseller.hud_hata,  'String', sprintf('YANAL HATA: %.3f m (Maks: %.3f m)', ey, ey_max));
-    set(gorseller.hud_steer, 'String', sprintf('DİREKSİYON: %.2f° (Limit: ±%.0f°)', delta * 180 / pi, senaryo.arac.maks_direksiyon_acisi * 180 / pi));
 
-    % Karar durumu ve Risk rozeti
-    karar_metni = '';
-    if nargin >= 11 && ~isempty(karar_bilgi) && isfield(karar_bilgi, 'aciklama')
-        karar_metni = sprintf(' | %s', karar_bilgi.aciklama);
-    end
-
-    if risk < 25.0
-        set(gorseller.hud_risk, 'String', sprintf('RİSK: %.0f / 100 [ GÜVENLİ%s ]', risk, karar_metni), ...
+    carpilanlar = sim_list{ana_idx}.carpilanlar;
+    if ~isempty(carpilanlar)
+        set(gorseller.hud_risk, 'String', sprintf('RİSK: %.0f / 100 [ ÇARPIŞMA: %s ]', risk_ana, strjoin(carpilanlar, ', ')), ...
+            'ForegroundColor', [1.0, 0.3, 0.3]);
+    elseif risk_ana < 25.0
+        set(gorseller.hud_risk, 'String', sprintf('RİSK: %.0f / 100 [ GÜVENLİ%s ]', risk_ana, karar_metni), ...
             'ForegroundColor', [0.3, 0.95, 0.5]);
-    elseif risk < 60.0
-        set(gorseller.hud_risk, 'String', sprintf('RİSK: %.0f / 100 [ DİNAMİK%s ]', risk, karar_metni), ...
+    elseif risk_ana < 60.0
+        set(gorseller.hud_risk, 'String', sprintf('RİSK: %.0f / 100 [ DİNAMİK%s ]', risk_ana, karar_metni), ...
             'ForegroundColor', [1.0, 0.85, 0.2]);
     else
-        set(gorseller.hud_risk, 'String', sprintf('RİSK: %.0f / 100 [ KRİTİK%s ]', risk, karar_metni), ...
+        set(gorseller.hud_risk, 'String', sprintf('RİSK: %.0f / 100 [ KRİTİK%s ]', risk_ana, karar_metni), ...
             'ForegroundColor', [1.0, 0.3, 0.3]);
+    end
+end
+
+function gorseller = telemetri_ylim_guncelle(gorseller, ego_list, k, senaryo, gorunur)
+    if k < 2 || isempty(ego_list); return; end
+    idx = 1:k;
+    max_d_deg = senaryo.arac.maks_direksiyon_acisi * 180 / pi;
+
+    d_max = 0; ey_max = 0; r_max = 0;
+    for c_i = 1:numel(ego_list)
+        if ~gorunur(c_i); continue; end
+        eg = ego_list{c_i};
+        if isfield(eg, 'hist_delta') && numel(eg.hist_delta) >= k
+            d_max  = max(d_max,  max(abs(eg.hist_delta(idx))) * 180 / pi);
+            ey_max = max(ey_max, max(abs(eg.hist_ey(idx))));
+            r_max  = max(r_max,  max(eg.hist_risk(idx)));
+        end
+    end
+
+    % Yalnizca limit gercekten degistiginde ylim cagir (her karede eksen yeniden cizilmez)
+    d_lim = max(2.0, min(max_d_deg * 1.15, ceil(d_max * 1.35 * 2) / 2));
+    if ~isfield(gorseller, 'son_ylim_d') || abs(d_lim - gorseller.son_ylim_d) > 1e-6
+        ylim(gorseller.ax_tel_delta, [-d_lim, d_lim]);
+        gorseller.son_ylim_d = d_lim;
+    end
+
+    ey_lim = max(0.12, ceil(ey_max * 1.35 * 20) / 20);
+    if ~isfield(gorseller, 'son_ylim_e') || abs(ey_lim - gorseller.son_ylim_e) > 1e-6
+        ylim(gorseller.ax_tel_hata, [-ey_lim, ey_lim]);
+        gorseller.son_ylim_e = ey_lim;
+    end
+
+    r_lim = max(30, min(100, ceil(r_max * 1.25 / 5) * 5));
+    if ~isfield(gorseller, 'son_ylim_r') || abs(r_lim - gorseller.son_ylim_r) > 1e-6
+        ylim(gorseller.ax_tel_risk, [0, r_lim]);
+        gorseller.son_ylim_r = r_lim;
     end
 end
