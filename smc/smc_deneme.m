@@ -3,12 +3,12 @@ function [tablo, kayitlar] = smc_deneme(senaryo_nolari, smc_ayarlari, gorsel_diz
 %
 %   tablo = smc_deneme()                      % Tum senaryolar, varsayilan kazanclar
 %   tablo = smc_deneme([1 2], struct('K', 2)) % Secili senaryolar, kazanc degisikligi
-%   smc_deneme(1:5, struct(), 'klasor')       % Grafikleri ekrana degil klasore kaydeder
+%   smc_deneme(1:4, struct(), 'klasor')       % Grafikleri ekrana degil klasore kaydeder
 %   smc_deneme({'kuru25', 'islak25', 'kuru30', 'islak30'}) % Gurbuzluk testleri
 %
 % Girdiler:
 %   senaryo_nolari : Senaryo numaralari ya da numara ve test adlarindan olusan hucre
-%                    dizisi (varsayilan: 1:5). Test adlari senaryo_yukle icinde tanimlidir.
+%                    dizisi (varsayilan: 1:4). Test adlari senaryo_yukle icinde tanimlidir.
 %   smc_ayarlari   : YanalSMC varsayilanlarinin ustune yazilacak alanlar
 %   gorsel_dizini  : Grafiklerin kaydedilecegi klasor (bos ise ekranda acilir)
 %
@@ -22,31 +22,28 @@ function [tablo, kayitlar] = smc_deneme(senaryo_nolari, smc_ayarlari, gorsel_diz
 %
 % MKM 505E - Gelismis Kontrol Yontemleri (Donem Projesi)
 
-    if nargin < 1 || isempty(senaryo_nolari); senaryo_nolari = 1:5; end
+    if nargin < 1; senaryo_nolari = []; end
     if nargin < 2 || isempty(smc_ayarlari); smc_ayarlari = struct(); end
     if nargin < 3; gorsel_dizini = ''; end
 
     kok_dizin = fileparts(fileparts(mfilename('fullpath')));
     addpath(kok_dizin);
-    addpath(fullfile(kok_dizin, 'utils'));
-    addpath(fullfile(kok_dizin, 'mpc'));
-    addpath(fullfile(kok_dizin, 'cbf'));
-    addpath(fullfile(kok_dizin, 'smc'));
+    proje_yollari();
 
+    if isempty(senaryo_nolari); senaryo_nolari = 1:numel(senaryo_katalogu()); end
     if isnumeric(senaryo_nolari); senaryo_nolari = num2cell(senaryo_nolari); end
 
     kontrolcu_kodlari = {'smc', 'mpc'};
-    dt = 0.05;
     satirlar = {};
 
     for s_idx = 1:length(senaryo_nolari)
         senaryo = senaryo_yukle(senaryo_nolari{s_idx});
         for k_idx = 1:length(kontrolcu_kodlari)
             k_kod = kontrolcu_kodlari{k_idx};
-            kontrolcu = kontrolcu_olustur(k_kod, senaryo, smc_ayarlari, dt);
-            kayit = simulasyon_kos(kontrolcu, k_kod, senaryo, dt);
+            sim = SurusSimulasyonu(senaryo,k_kod,smc_ayarlari);
+            kayit = simulasyon_kos(sim,k_kod);
             kayitlar(s_idx, k_idx) = kayit; %#ok<AGROW>
-            satirlar(end+1, :) = metrik_satiri(kayit, senaryo, dt); %#ok<AGROW>
+            satirlar(end+1, :) = metrik_satiri(kayit, senaryo, sim.dt); %#ok<AGROW>
         end
         grafik_ciz(kayitlar(s_idx, :), senaryo, gorsel_dizini);
     end
@@ -75,7 +72,7 @@ function senaryo = senaryo_yukle(secim)
 
     senaryo = senaryo1();
     senaryo.kod_adi = secim;
-    senaryo.baslik = sprintf('Engelsiz Gurbuzluk Testi: %.0f m/s, C = %.0f kN/rad', v, C / 1000);
+    senaryo.baslik = sprintf('Gurbuzluk Testi: %.0f m/s, C = %.0f kN/rad', v, C / 1000);
     senaryo.arac.CAF = C;
     senaryo.arac.CAR = C;
     senaryo.hedef_hiz = v;
@@ -84,78 +81,16 @@ function senaryo = senaryo_yukle(secim)
     senaryo.engeller = [];
 end
 
-function kontrolcu = kontrolcu_olustur(k_kod, senaryo, smc_ayarlari, dt)
-    % Gercek zemin rijitligi (senaryo.arac.CAF) kontrolculere bilerek verilmez.
-    ortak = struct('ornekleme_zamani', dt, ...
-        'maks_direksiyon_acisi', senaryo.arac.maks_direksiyon_acisi, ...
-        'min_direksiyon_acisi', senaryo.arac.min_direksiyon_acisi, ...
-        'maks_direksiyon_hizi', senaryo.arac.maks_direksiyon_hizi, ...
-        'arac_kutlesi', senaryo.arac.M, ...
-        'on_dingil_mesafesi', senaryo.arac.LF, ...
-        'arka_dingil_mesafesi', senaryo.arac.LR);
-
-    switch k_kod
-        case 'smc'
-            alanlar = fieldnames(smc_ayarlari);
-            for i = 1:length(alanlar)
-                ortak.(alanlar{i}) = smc_ayarlari.(alanlar{i});
-            end
-            kontrolcu = YanalSMC(ortak);
-        case 'mpc'
-            % test.m ile ayni MPC ayarlari
-            ortak.eylemsizlik_momenti_z = senaryo.arac.IZ;
-            ortak.on_lastik_rijitligi   = 150000.0;
-            ortak.arka_lastik_rijitligi = 150000.0;
-            ortak.tahmin_ufku           = 15;
-            ortak.kontrol_ufku          = 5;
-            ortak.durum_agirlik_matrisi_Q = diag([3.5, 0.3, 10.0, 0.8]);
-            ortak.kontrol_agirlik_matrisi_R = 2.0;
-            ortak.kontrol_degisim_agirlik_matrisi_R_delta = 150.0;
-            ortak.yumusatma_katsayisi   = 0.80;
-            kontrolcu = YanalMPC(ortak);
-        otherwise
-            error('Bilinmeyen kontrolcu: %s', k_kod);
+function kayit = simulasyon_kos(sim,k_kod)
+    hist_sure = zeros(sim.adim_sayisi,1);
+    hist_s = nan(sim.adim_sayisi,1);
+    for k = 1:sim.adim_sayisi
+        adim = sim.ilerlet(k);
+        hist_sure(k) = adim.sure;
+        if isfield(adim.info,'s'); hist_s(k) = adim.info.s; end
     end
-end
-
-function kayit = simulasyon_kos(kontrolcu, k_kod, senaryo, dt)
-    adim_sayisi = floor(senaryo.simulasyon_suresi / dt);
-
-    arac = AracModel(senaryo.arac);
-    arac.durum_ayarla(senaryo.ego_baslangic(1), senaryo.ego_baslangic(2), ...
-                      senaryo.ego_baslangic(3), senaryo.ego_baslangic(4));
-    arac.gecmis_temizle(adim_sayisi);
-
-    karar_planlayici = OtonomKararPlanlayici();
-    boylamasina_cbf = BoylamasinaCBF(senaryo.arac);
-    engeller = senaryo.engeller;
-    surr_veh = senaryo.cevre_araclar;
-
-    hist_sure = zeros(adim_sayisi, 1);
-    hist_s    = nan(adim_sayisi, 1);
-    carpilanlar = {};
-
-    for step = 1:adim_sayisi
-        [yol, hedef_hiz, ~] = karar_planlayici.karar_ve_waypoint_uret( ...
-            arac, senaryo.referans_yol, senaryo.hedef_hiz, engeller, surr_veh);
-
-        [delta, bilgi] = kontrolcu.kontrol_hesapla(arac.struct_al(), yol, hedef_hiz);
-        [a_boy, ~] = boylamasina_cbf.kontrol_hesapla(arac.struct_al(), hedef_hiz, engeller, surr_veh);
-
-        arac.adim_ilerlet(delta, a_boy, dt, bilgi.yanal_hata, hedef_hiz - arac.vx, 0.0, step);
-
-        for i = 1:length(surr_veh)
-            surr_veh(i).x = surr_veh(i).x + surr_veh(i).v * cos(surr_veh(i).psi) * dt;
-            surr_veh(i).y = surr_veh(i).y + surr_veh(i).v * sin(surr_veh(i).psi) * dt;
-        end
-
-        carpilanlar = carpisma_guncelle(carpilanlar, arac, engeller);
-        carpilanlar = carpisma_guncelle(carpilanlar, arac, surr_veh);
-
-        hist_sure(step) = bilgi.hesaplama_suresi;
-        if isfield(bilgi, 's'); hist_s(step) = bilgi.s; end
-    end
-
+    arac = sim.arac;
+    carpilanlar = sim.carpilanlar;
     kayit = struct('kod', k_kod, 't', arac.hist_t, 'x', arac.hist_x, 'y', arac.hist_y, ...
         'ey', arac.hist_ey, 'delta', arac.hist_delta, 'ay', arac.hist_ay, 'vx', arac.hist_vx, ...
         's', hist_s, 'sure', hist_sure, 'carpilanlar', {carpilanlar});

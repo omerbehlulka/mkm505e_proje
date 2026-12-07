@@ -146,6 +146,7 @@ function gorsel = canli_gorsel_baslat(senaryo, kontrolcu_adi)
 
     % Tutucu Yapisi
     gorsel = struct();
+    gorsel.yol_tutucu = yol_tutucu;
     gorsel.fig_yol       = fig_yol;
     gorsel.ax_3d         = ax_3d;
     gorsel.ax_2d         = ax_2d;

@@ -18,6 +18,8 @@ classdef OtonomKararPlanlayici < handle
     % MKM 505E - Gelismis Mekatronik Kontrol Yontemleri (Donem Projesi)
 
     properties
+        sollama_durumu
+        serit_referansi
         LANE_WIDTH              % Serit genisligi [m] (3.5 m)
         GUVENLI_TAKIP_SURESI    % Zaman basligi (Time headway, saniye) (1.8 s)
         MIN_TAKIP_MESAFESI      % Minimum durma mesafesi [m] (8.0 m)
@@ -35,6 +37,21 @@ classdef OtonomKararPlanlayici < handle
     end
 
     methods
+        function sollama_baslat(obj, y, hiz_limiti, hiz)
+            obj.sollama_durumu = create_controller(y, hiz_limiti, hiz);
+            obj.serit_referansi = create_ref_filter(y);
+        end
+
+        function [ref, hedef, ivme, ctrl, qp_ok, h_diag] = sollama_planla(obj, ego, trafik, t, dt, p)
+            ctrl = obj.sollama_durumu;
+            ctrl.cmd = decide_lane_command(ego, ctrl, trafik, t, p);
+            [ivme, hedef, ctrl, qp_ok, h_diag] = sollama_cbf_adimi(ctrl, ego, trafik, t, p);
+            ref = obj.serit_referansi;
+            ref.ddy = p.REF_OMEGA^2*(hedef-ref.y) - 2*p.REF_ZETA*p.REF_OMEGA*ref.dy;
+            obj.serit_referansi = update_ref_filter(ref, hedef, dt, p);
+            obj.sollama_durumu = ctrl;
+        end
+
         function obj = OtonomKararPlanlayici(parametreler)
             if nargin < 1 || isempty(parametreler)
                 parametreler = struct();
@@ -290,4 +307,118 @@ classdef OtonomKararPlanlayici < handle
             end
         end
     end
+end
+
+function ctrl = create_controller(current_y, speed_limit, v0)
+ctrl.current_lane_y = current_y;
+ctrl.target_lane_y  = current_y;
+ctrl.speed_limit    = speed_limit;
+ctrl.v_d            = v0;
+ctrl.fsm_state      = 'ACC';
+ctrl.cmd            = 0;
+ctrl.last_lc_time   = -10.0; % Ilk anda bekleme suresi engeli olmasin
+end
+
+function cmd = decide_lane_command(ego, ctrl, surr_vehicles, t, params)
+% Yalnizca ACC durumundayken ve son serit degisiminden en az 2.5 s gectiyse karar ver
+cooldown_sec = 2.5;
+if ~strcmp(ctrl.fsm_state, 'ACC') || (t - ctrl.last_lc_time) < cooldown_sec
+cmd = 0;
+return;
+end
+
+curr_y          = ctrl.current_lane_y;
+if isfield(params, 'LOOKAHEAD_BLOCK')
+    lookahead_block = params.LOOKAHEAD_BLOCK;
+else
+    lookahead_block = 55.0;  % Onde yavas arac algilama mesafesi (m)
+end
+clear_front     = 75.0;  % Sag seride donmek icin on bosluk (m)
+clear_rear      = 30.0;  % Sag seride donmek icin arka bosluk (m)
+
+% Mevcut seritteki en yakin on aracin hizini bul
+[curr_front_dx, curr_front_v] = get_lane_lead_info(ego, surr_vehicles, curr_y, params);
+blocked_ahead = (curr_front_dx < lookahead_block) && (curr_front_v < ctrl.speed_limit - 1.5);
+
+if blocked_ahead
+    % Sol serit varsa ve mevcut seritten gercekten daha hizli/aciksa sola gec (L)
+    if curr_y < params.LANE_WIDTH - 0.1
+        left_y = curr_y + params.LANE_WIDTH;
+        [left_dx, left_v] = get_lane_lead_info(ego, surr_vehicles, left_y, params);
+        if left_dx > lookahead_block || left_v > (curr_front_v + 2.0)
+            cmd = 1;
+            return;
+        end
+    end
+
+    % Sola gecemiyorsak, sag serit mevcut seritten belirgin sekilde daha hizliysa saga gec (R)
+    if curr_y > -params.LANE_WIDTH + 0.1
+        right_y = curr_y - params.LANE_WIDTH;
+        [right_dx, right_v] = get_lane_lead_info(ego, surr_vehicles, right_y, params);
+        if right_dx > lookahead_block || right_v > (curr_front_v + 2.0)
+            cmd = -1;
+            return;
+        end
+    end
+    cmd = 0;
+
+elseif curr_y > 0.1
+    % En sol seritteyiz (y = +3.0) ve onumuz acik -> Orta serit tamamen musaitse saga don (R)
+    right_y     = curr_y - params.LANE_WIDTH;
+    right_clear = true;
+    for i = 1:length(surr_vehicles)
+        v = surr_vehicles(i);
+        if abs(v.y - right_y) < params.LANE_WIDTH / 2
+            dx = v.x - ego.x;
+            if (dx >= 0 && dx < clear_front) || (dx < 0 && -dx < clear_rear)
+                right_clear = false;
+                break;
+            end
+        end
+    end
+
+    if right_clear
+        cmd = -1;
+    else
+        cmd = 0;
+    end
+else
+    cmd = 0;
+end
+
+
+end
+
+function [min_dx, lead_v] = get_lane_lead_info(ego, surr_vehicles, lane_y, params)
+min_dx = inf;
+lead_v = inf;
+for i = 1:length(surr_vehicles)
+v = surr_vehicles(i);
+if abs(v.y - lane_y) < params.LANE_WIDTH / 2
+dx = v.x - ego.x;
+if dx > 0 && dx < min_dx
+min_dx = dx;
+lead_v = v.v;
+end
+end
+end
+end
+
+function ref = create_ref_filter(y0)
+% 2. dereceden referans filtresi baslangic durumlari
+ref.y   = y0;
+ref.dy  = 0.0;
+ref.ddy = 0.0;
+end
+
+function ref = update_ref_filter(ref, target_y, dt, params)
+% Kritik sonumlu 2. dereceden filtre: ddy + 2zetawdy + w^2(y - target_y) = 0
+w = params.REF_OMEGA;
+z = params.REF_ZETA;
+
+ref.ddy = (w^2) * (target_y - ref.y) - 2 * z * w * ref.dy;
+ref.dy  = ref.dy + ref.ddy * dt;
+ref.y   = ref.y  + ref.dy  * dt;
+
+
 end

@@ -1,9 +1,10 @@
-% TEST.M - MKM 505E Tum Yanal Kontrolculerin 5 Senaryoda Karsilastirmali Testi.
+% TEST.M - MKM 505E Tum Yanal Kontrolculerin 4 Senaryoda Karsilastirmali Testi.
 %
-% Bu script, aktif tum yanal kontrolculeri (su an MPC, CBF ve SMC; LQR, NDI
-% eklendiginde otomatik dahil edilir) 5 farkli surus senaryosunda kosturur.
-% Hem matematiksel metrikleri (max, min, mean, rms) hesaplar hem de her test
-% icin '<senaryo_adi>_<yanalkontrolcu>.png' formatinda grafik kaydeder.
+% Bu script, aktif tum yanal kontrolculeri 4 farkli otoyol sollama senaryosunda
+% (S1: Nominal, S2: Yuksek Hiz, S3: Yagmurlu Zemin, S4: Acil Kacinma) kosturur.
+% Hem matematiksel metrikleri (max, min, mean, rms) ve cikti/ PNG grafiklerini
+% hesaplar hem de sonunda makale tablo, CSV, MAT ve sekillerini (paper_outputs/)
+% uretir.
 %
 % MKM 505E - Gelismis Kontrol Yontemleri (Donem Projesi)
 
@@ -12,7 +13,7 @@ clear;
 close all;
 
 fprintf('========================================================================================\n');
-fprintf(' MKM 505E: TUM YANAL KONTROLCULERIN 5 SENARYODA KARSILASTIRMALI BENCHMARK TESTI\n');
+fprintf(' MKM 505E: TUM YANAL KONTROLCULERIN 4 SENARYODA KARSILASTIRMALI BENCHMARK TESTI\n');
 fprintf('========================================================================================\n\n');
 
 %% 1. YOLLARI EKLE
@@ -20,18 +21,11 @@ mevcut_dizin = fileparts(mfilename('fullpath'));
 if isempty(mevcut_dizin); mevcut_dizin = pwd; end
 
 addpath(mevcut_dizin);
-addpath(fullfile(mevcut_dizin, 'utils'));
-addpath(fullfile(mevcut_dizin, 'ui'));
-addpath(fullfile(mevcut_dizin, 'mpc'));
-addpath(fullfile(mevcut_dizin, 'cbf'));
-addpath(fullfile(mevcut_dizin, 'lqr'));
-addpath(fullfile(mevcut_dizin, 'ndi'));
-addpath(fullfile(mevcut_dizin, 'smc'));
-addpath(fullfile(mevcut_dizin, 'cikti'));
+proje_yollari();
 
 %% 2. KONTROLCU VE SENARYO LISTESI
 tum_kontrolculer = {'mpc', 'cbf', 'lqr', 'ndi', 'smc'};
-senaryo_listesi = {'senaryo1', 'senaryo2', 'senaryo3', 'senaryo4', 'senaryo5'};
+[senaryo_listesi, ~, senaryo_kisa_kodlari] = senaryo_katalogu();
 
 % Aktif kontrolculeri tespit et
 aktif_kontrolculer = {};
@@ -39,7 +33,7 @@ for i = 1:length(tum_kontrolculer)
     k_ad = tum_kontrolculer{i};
     switch k_ad
         case 'mpc'
-            if exist('YanalMPC', 'class') == 8; aktif_kontrolculer{end+1} = k_ad; end
+            if exist('mpc_controller', 'file') == 2; aktif_kontrolculer{end+1} = k_ad; end
         case 'cbf'
             if exist('YanalCBF', 'class') == 8; aktif_kontrolculer{end+1} = k_ad; end
         case 'lqr'
@@ -77,6 +71,7 @@ tbl_risk_max    = [];
 tbl_risk_mean   = [];
 tbl_sure_mean   = [];
 tbl_carpisma    = [];
+B               = struct();
 
 tic_benchmark = tic;
 
@@ -93,150 +88,27 @@ for s_idx = 1:length(senaryo_listesi)
         kosu_sayac = kosu_sayac + 1;
         fprintf('  [%d/%d] Kontrolcü: %-5s ... ', kosu_sayac, toplam_kosu, upper(k_kod));
 
-        % Kontrolcuyu ornekle
-        if strcmpi(k_kod, 'mpc')
-            ayarlar.arac_kutlesi          = senaryo.arac.M;
-            ayarlar.eylemsizlik_momenti_z = senaryo.arac.IZ;
-            ayarlar.on_dingil_mesafesi    = senaryo.arac.LF;
-            ayarlar.arka_dingil_mesafesi  = senaryo.arac.LR;
-            ayarlar.on_lastik_rijitligi   = 150000.0;
-            ayarlar.arka_lastik_rijitligi = 150000.0;
-            ayarlar.ornekleme_zamani      = dt;
-            ayarlar.tahmin_ufku           = 15;
-            ayarlar.kontrol_ufku          = 5;
-            ayarlar.durum_agirlik_matrisi_Q = diag([3.5, 0.3, 10.0, 0.8]);
-            ayarlar.kontrol_agirlik_matrisi_R = 2.0;
-            ayarlar.kontrol_degisim_agirlik_matrisi_R_delta = 150.0;
-            ayarlar.yumusatma_katsayisi   = 0.80;
-            ayarlar.maks_direksiyon_acisi = senaryo.arac.maks_direksiyon_acisi;
-            ayarlar.min_direksiyon_acisi  = senaryo.arac.min_direksiyon_acisi;
-            ayarlar.maks_direksiyon_hizi  = senaryo.arac.maks_direksiyon_hizi;
-            kontrolcu = YanalMPC(ayarlar);
-            boylamasina_cbf = BoylamasinaCBF(senaryo.arac);
-
-        elseif strcmpi(k_kod, 'cbf')
-            ayarlar.LF = senaryo.arac.LF;
-            ayarlar.LR = senaryo.arac.LR;
-            ayarlar.L_FC = senaryo.arac.L_FC;
-            ayarlar.L_RC = senaryo.arac.L_RC;
-            ayarlar.W_LC = senaryo.arac.W_LC;
-            ayarlar.W_RC = senaryo.arac.W_RC;
-            ayarlar.M = senaryo.arac.M;
-            ayarlar.IZ = senaryo.arac.IZ;
-            ayarlar.CAF = senaryo.arac.CAF;
-            ayarlar.CAR = senaryo.arac.CAR;
-            ayarlar.LANE_WIDTH = senaryo.arac.LANE_WIDTH;
-            kontrolcu = YanalCBF(ayarlar);
-
-        elseif strcmpi(k_kod, 'smc')
-            % Gercek zemin rijitligi (senaryo.arac.CAF) kontrolcuye bilerek verilmez
-            smc_ayarlar.arac_kutlesi          = senaryo.arac.M;
-            smc_ayarlar.on_dingil_mesafesi    = senaryo.arac.LF;
-            smc_ayarlar.arka_dingil_mesafesi  = senaryo.arac.LR;
-            smc_ayarlar.ornekleme_zamani      = dt;
-            smc_ayarlar.maks_direksiyon_acisi = senaryo.arac.maks_direksiyon_acisi;
-            smc_ayarlar.min_direksiyon_acisi  = senaryo.arac.min_direksiyon_acisi;
-            smc_ayarlar.maks_direksiyon_hizi  = senaryo.arac.maks_direksiyon_hizi;
-            kontrolcu = YanalSMC(smc_ayarlar);
-            boylamasina_cbf = BoylamasinaCBF(senaryo.arac);
-
-        else
-            error('Kontrolcu kurulumu eksik: %s', k_kod);
+        sim = SurusSimulasyonu(senaryo,k_kod);
+        dt = sim.dt;
+        hist_sure = zeros(sim.adim_sayisi,1);
+        hist_risk = zeros(sim.adim_sayisi,1);
+        for step = 1:sim.adim_sayisi
+            adim = sim.ilerlet(step);
+            hist_sure(step) = adim.sure;
+            hist_risk(step) = adim.risk;
         end
+        arac = sim.arac;
+        hist_time = arac.hist_t;
+        hist_x = arac.hist_x;
+        hist_y = arac.hist_y;
+        hist_ey = arac.hist_ey;
+        hist_ev = arac.hist_ev;
+        hist_delta = arac.hist_delta;
+        hist_ay = arac.hist_ay;
+        carpilanlar = sim.carpilanlar;
 
-        % Ortak Arac Modelini ve Otonom Planlayiciyi Olustur
-        adim_sayisi = floor(senaryo.simulasyon_suresi / dt);
-        arac = AracModel(senaryo.arac);
-        arac.durum_ayarla(senaryo.ego_baslangic(1), senaryo.ego_baslangic(2), ...
-                          senaryo.ego_baslangic(3), senaryo.ego_baslangic(4));
-        arac.gecmis_temizle(adim_sayisi);
-        karar_planlayici = OtonomKararPlanlayici();
-
-        hist_x     = zeros(adim_sayisi, 1);
-        hist_y     = zeros(adim_sayisi, 1);
-        hist_time  = zeros(adim_sayisi, 1);
-        hist_ey    = zeros(adim_sayisi, 1);
-        hist_ev    = zeros(adim_sayisi, 1);
-        hist_delta = zeros(adim_sayisi, 1);
-        hist_ay    = zeros(adim_sayisi, 1);
-        hist_risk  = zeros(adim_sayisi, 1);
-        hist_sure  = zeros(adim_sayisi, 1);
-        carpilanlar = {};
-
-        surr_veh  = senaryo.cevre_araclar;
-
-        % Simülasyon Dongusu
-        for step = 1:adim_sayisi
-            t = (step - 1) * dt;
-
-            % 1. Ortak Otonom Karar & Dinamik Waypoint Ureteci
-            [referans_yol_guncel, hedef_hiz_guncel, karar_bilgi] = ...
-                karar_planlayici.karar_ve_waypoint_uret( ...
-                    arac, senaryo.referans_yol, senaryo.hedef_hiz, senaryo.engeller, surr_veh);
-
-            % 2. Kontrol adimi
-            if ~strcmpi(k_kod, 'cbf')
-                [delta, bilgi] = kontrolcu.kontrol_hesapla(arac.struct_al(), referans_yol_guncel, hedef_hiz_guncel);
-                engeller = [];
-                if isfield(senaryo, 'engeller'); engeller = senaryo.engeller; end
-                [a_boy, cbf_boy_bilgi] = boylamasina_cbf.kontrol_hesapla(arac.struct_al(), hedef_hiz_guncel, engeller, surr_veh);
-                bilgi.a_opt = a_boy;
-                bilgi.cbf_boy = cbf_boy_bilgi;
-            else
-                [delta, bilgi] = kontrolcu.kontrol_hesapla(arac.struct_al(), referans_yol_guncel, hedef_hiz_guncel, surr_veh);
-                a_boy = bilgi.a_opt;
-            end
-
-            hiz_hatasi = hedef_hiz_guncel - arac.vx;
-
-            % 3. Risk Puani Hesabi
-            r_lane = abs(bilgi.yanal_hata) / (senaryo.arac.LANE_WIDTH / 2);
-            r_slip = abs(arac.ay) / (0.85 * 9.81);
-            ttc_min = 10.0;
-            tum_eng = [];
-            if isfield(senaryo, 'engeller') && ~isempty(senaryo.engeller); tum_eng = senaryo.engeller; end
-            if ~isempty(surr_veh); tum_eng = [tum_eng, surr_veh]; end
-            if ~isempty(tum_eng)
-                for e_i = 1:length(tum_eng)
-                    d_x = tum_eng(e_i).x - arac.x;
-                    v_rel = arac.vx - tum_eng(e_i).v;
-                    if d_x > 0 && abs(tum_eng(e_i).y - arac.y) < senaryo.arac.LANE_WIDTH/1.5 && v_rel > 0.1
-                        ttc_val = d_x / v_rel;
-                        if ttc_val < ttc_min; ttc_min = ttc_val; end
-                    end
-                end
-            end
-            r_ttc = max(0, 1.0 - (ttc_min / 4.0));
-            risk_puani = 100 * (0.40 * min(r_lane, 1.0) + 0.35 * min(r_slip, 1.0) + 0.25 * r_ttc);
-
-            % 4. Ortak Arac Modeli Uzerinden Adim Ilerletme (Plant Dinamik Modeli)
-            [ay_anlik, dvx, dvy, dr] = arac.adim_ilerlet(delta, a_boy, dt, bilgi.yanal_hata, hiz_hatasi, risk_puani, step);
-
-            % 5. Cevre araclar (Dinamik Kinematik)
-            if ~isempty(surr_veh)
-                for sv_i = 1:length(surr_veh)
-                    psi_sv = 0.0;
-                    if isfield(surr_veh(sv_i), 'psi'); psi_sv = surr_veh(sv_i).psi; end
-                    surr_veh(sv_i).x = surr_veh(sv_i).x + surr_veh(sv_i).v * cos(psi_sv) * dt;
-                    surr_veh(sv_i).y = surr_veh(sv_i).y + surr_veh(sv_i).v * sin(psi_sv) * dt;
-                end
-            end
-
-            % 6. Carpisma Kontrolu
-            carpilanlar = carpisma_guncelle(carpilanlar, arac, senaryo.engeller);
-            carpilanlar = carpisma_guncelle(carpilanlar, arac, surr_veh);
-
-            % Kayit (direksiyon: komut degil, plant'e uygulanan aci)
-            hist_time(step)  = t;
-            hist_x(step)     = arac.x;
-            hist_y(step)     = arac.y;
-            hist_ey(step)    = bilgi.yanal_hata;
-            hist_ev(step)    = hiz_hatasi;
-            hist_delta(step) = arac.delta;
-            hist_ay(step)    = ay_anlik;
-            hist_risk(step)  = risk_puani;
-            hist_sure(step)  = bilgi.hesaplama_suresi;
-        end
+        % Makale benchmark yapisi icin tam sonuc kaydi
+        B.(senaryo.kisa_kod).(upper(k_kod)) = sollama_sonucu(sim, upper(k_kod));
 
         % Matematiksel Metrikler
         m_ey_max     = max(abs(hist_ey));
@@ -288,7 +160,7 @@ for s_idx = 1:length(senaryo_listesi)
                            'Position', [100, 100, 950, 750], 'Visible', 'off');
 
         subplot(4, 1, 1);
-        plot(senaryo.referans_yol(:, 1), senaryo.referans_yol(:, 2), 'k--', 'LineWidth', 1.5, 'DisplayName', 'Referans');
+        plot(sim.referans_yolu(:,1), sim.referans_yolu(:,2), 'k--', 'LineWidth', 1.5, 'DisplayName', 'Referans');
         hold on;
         plot(hist_x, hist_y, 'r-', 'LineWidth', 2.0, 'DisplayName', sprintf('Ego (%s)', upper(k_kod)));
         grid on; title(sprintf('%s - [%s] Yörünge Takibi', senaryo.baslik, upper(k_kod)));
@@ -347,7 +219,7 @@ fig_ozet = figure('Name', 'Kontrolcu Karsilastirma Ozeti', 'Position', [80, 80, 
 subplot(2, 2, 1);
 bar_data_ey = reshape(tbl_ey_max, length(aktif_kontrolculer), length(senaryo_listesi))';
 bar(bar_data_ey);
-set(gca, 'XTickLabel', {'S1: Geyik', 'S2: Islak', 'S3: Makas', 'S4: Viraj', 'S5: Sikan'});
+set(gca, 'XTickLabel', senaryo_listesi);
 ylabel('|e_y|_{maks} [m]'); title('Maksimum Yanal Sapma Hatası');
 legend(aktif_kontrolculer, 'Location', 'northeast'); grid on;
 
@@ -355,7 +227,7 @@ legend(aktif_kontrolculer, 'Location', 'northeast'); grid on;
 subplot(2, 2, 2);
 bar_data_rms = reshape(tbl_ey_rms, length(aktif_kontrolculer), length(senaryo_listesi))';
 bar(bar_data_rms);
-set(gca, 'XTickLabel', {'S1: Geyik', 'S2: Islak', 'S3: Makas', 'S4: Viraj', 'S5: Sikan'});
+set(gca, 'XTickLabel', senaryo_listesi);
 ylabel('e_{y,rms} [m]'); title('RMS Yanal Takip Hatası');
 legend(aktif_kontrolculer, 'Location', 'northeast'); grid on;
 
@@ -363,8 +235,8 @@ legend(aktif_kontrolculer, 'Location', 'northeast'); grid on;
 subplot(2, 2, 3);
 bar_data_delta = reshape(tbl_delta_max, length(aktif_kontrolculer), length(senaryo_listesi))';
 bar(bar_data_delta);
-yline(25, 'r--', 'DisplayName', 'Açı Sınırı');
-set(gca, 'XTickLabel', {'S1: Geyik', 'S2: Islak', 'S3: Makas', 'S4: Viraj', 'S5: Sikan'});
+yline(15, 'r--', 'DisplayName', 'Açı Sınırı');
+set(gca, 'XTickLabel', senaryo_listesi);
 ylabel('|\delta|_{maks} [\circ]'); title('Maksimum Direksiyon Açısı');
 legend(aktif_kontrolculer, 'Location', 'northeast'); grid on;
 
@@ -373,7 +245,7 @@ subplot(2, 2, 4);
 bar_data_risk = reshape(tbl_risk_max, length(aktif_kontrolculer), length(senaryo_listesi))';
 bar(bar_data_risk);
 yline(60, 'r--', 'DisplayName', 'Kritik Risk Sınırı');
-set(gca, 'XTickLabel', {'S1: Geyik', 'S2: Islak', 'S3: Makas', 'S4: Viraj', 'S5: Sikan'});
+set(gca, 'XTickLabel', senaryo_listesi);
 ylabel('Risk Puanı (0-100)'); title('Maksimum Risk Puanı Değerlendirmesi');
 legend(aktif_kontrolculer, 'Location', 'northeast'); grid on;
 
@@ -381,3 +253,14 @@ ozet_png = fullfile(cikti_dizin, 'karsilastirma_ozeti.png');
 saveas(fig_ozet, ozet_png);
 close(fig_ozet);
 fprintf('Genel karsilastirma ozet grafigi kaydedildi: %s\n\n', ozet_png);
+
+%% 6. MAKALE BENCHMARK CIKTILARI (paper_outputs/)
+makale_adaylari = {'LQR', 'NDI', 'MPC', 'SMC'};
+makale_kontrolculer = {};
+for i = 1:numel(makale_adaylari)
+    if any(strcmpi(aktif_kontrolculer, makale_adaylari{i}))
+        makale_kontrolculer{end+1} = makale_adaylari{i}; %#ok<AGROW>
+    end
+end
+makale_dizin = fullfile(mevcut_dizin, 'paper_outputs');
+[makale_tablosu, B] = makale_ciktilari_uret(B, makale_kontrolculer, senaryo_kisa_kodlari, makale_dizin);

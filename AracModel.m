@@ -13,6 +13,7 @@ classdef AracModel < handle
     % MKM 505E - Gelismis Mekatronik Kontrol Yontemleri (Donem Projesi)
 
     properties
+        rk4_alt_adim
         % =================================================================
         % 1. ARAC VE GEOMETRI PARAMETRELERI
         % =================================================================
@@ -82,6 +83,7 @@ classdef AracModel < handle
                 parametreler = struct();
             end
 
+            obj.rk4_alt_adim = obj.alan_oku(parametreler, 'rk4_alt_adim', 0);
             % Geometri ve kutle
             obj.M       = obj.alan_oku(parametreler, 'M', 1650.0);
             obj.IZ      = obj.alan_oku(parametreler, 'IZ', 3234.0);
@@ -188,7 +190,9 @@ classdef AracModel < handle
             delta_talep = max(min(delta_talep, obj.maks_direksiyon_acisi), obj.min_direksiyon_acisi);
             maks_adim_acisi = obj.maks_direksiyon_hizi * dt;
             delta_farki = delta_talep - obj.delta;
-            if abs(delta_farki) > (maks_adim_acisi + 1e-4)
+            if obj.rk4_alt_adim > 0
+                obj.delta = obj.delta + max(-maks_adim_acisi, min(maks_adim_acisi, delta_farki));
+            elseif abs(delta_farki) > (maks_adim_acisi + 1e-4)
                 obj.delta = obj.delta + sign(delta_farki) * maks_adim_acisi;
             else
                 obj.delta = delta_talep;
@@ -221,16 +225,38 @@ classdef AracModel < handle
             dy   = obj.vx * sin(obj.psi) + obj.vy * cos(obj.psi);
             dpsi = obj.r;
 
-            % Durum Entegrasyonu (Euler)
-            obj.x   = obj.x   + dx   * dt;
-            obj.y   = obj.y   + dy   * dt;
-            obj.psi = obj.psi + dpsi * dt;
-            % Aciyi [-pi, pi] araligina sar
-            obj.psi = aci_normallestir(obj.psi);
+            if obj.rk4_alt_adim > 0
+                dt_sub = dt / obj.rk4_alt_adim;
+                state  = [obj.x; obj.y; obj.psi; obj.vx; obj.vy; obj.r];
 
-            obj.vx  = max(obj.vx + dvx * dt, 0.1);
-            obj.vy  = obj.vy + dvy * dt;
-            obj.r   = obj.r  + dr  * dt;
+                for k = 1:obj.rk4_alt_adim
+                    k1 = vehicle_dynamics(state,                     obj.ax, obj.delta, obj);
+                    k2 = vehicle_dynamics(state + 0.5 * dt_sub * k1, obj.ax, obj.delta, obj);
+                    k3 = vehicle_dynamics(state + 0.5 * dt_sub * k2, obj.ax, obj.delta, obj);
+                    k4 = vehicle_dynamics(state +       dt_sub * k3, obj.ax, obj.delta, obj);
+
+                    state    = state + (dt_sub / 6.0) * (k1 + 2*k2 + 2*k3 + k4);
+                    state(4) = max(state(4), 0.0); % Geri gitmeyi engelle (vx >= 0)
+                end
+
+                obj.x   = state(1);
+                obj.y   = state(2);
+                obj.psi = state(3);
+                obj.vx  = state(4);
+                obj.vy  = state(5);
+                obj.r   = state(6);
+            else
+                % Durum Entegrasyonu (Euler)
+                obj.x   = obj.x   + dx   * dt;
+                obj.y   = obj.y   + dy   * dt;
+                obj.psi = obj.psi + dpsi * dt;
+                % Aciyi [-pi, pi] araligina sar
+                obj.psi = aci_normallestir(obj.psi);
+
+                obj.vx  = max(obj.vx + dvx * dt, 0.1);
+                obj.vy  = obj.vy + dvy * dt;
+                obj.r   = obj.r  + dr  * dt;
+            end
             obj.v   = sqrt(obj.vx^2 + obj.vy^2);
 
             % 3. Telemetri Kaydı
@@ -389,4 +415,39 @@ classdef AracModel < handle
             end
         end
     end
+end
+
+function dstate = vehicle_dynamics(state, a, delta, params)
+% Durum vektoru: state = [x; y; psi; vx; vy; r]
+psi = state(3);
+vx  = state(4);
+vy  = state(5);
+r   = state(6);
+
+% Dusuk hizlarda tekilligi onlemek icin guvenli hiz siniri
+if vx < 0.5
+    alpha_f = 0.0;
+    alpha_r = 0.0;
+else
+    alpha_f = delta - atan((vy + params.LF * r) / vx);
+    alpha_r = -atan((vy - params.LR * r) / vx);
+end
+
+% Yanal lastik kuvvetleri
+Fyf = params.CAF * alpha_f;
+Fyr = params.CAR * alpha_r;
+
+% Govde ekseninde dinamik hareket denklemleri
+dvx = a + r * vy;
+dvy = (Fyf * cos(delta) + Fyr) / params.M - r * vx;
+dr  = (params.LF * Fyf * cos(delta) - params.LR * Fyr) / params.IZ;
+
+% Global kinematik donusum
+dx   = vx * cos(psi) - vy * sin(psi);
+dy   = vx * sin(psi) + vy * cos(psi);
+dpsi = r;
+
+dstate = [dx; dy; dpsi; dvx; dvy; dr];
+
+
 end
